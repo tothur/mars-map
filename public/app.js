@@ -234,11 +234,10 @@
     if (map?.getLayer('names')) { map.setFilter('names', onNow()); if (id === 'rover') PATHS.forEach(p => map.setLayoutProperty(p, 'visibility', paths())); }
   };
   $('#kinds').addEventListener('change', e => setKind(e.target.id.slice(5), e.target.checked));
-  const panel = $('#names'), small = matchMedia('(max-width:600px),(max-height:700px)');
-  const openNames = on => { panel.classList.toggle('open', on); $('#names-open').setAttribute('aria-expanded', on || !small.matches); };
-  openNames(false);
-  small.addEventListener('change', () => openNames(false));
-  $('#names-open').addEventListener('click', () => { if (small.matches) openNames(!panel.classList.contains('open')); });
+  const panel = $('#settings'), opener = $('#settings-open'), menuOpen = () => panel.classList.contains('open');
+  const openMenu = on => { panel.classList.toggle('open', on); opener.setAttribute('aria-expanded', on); };
+  opener.addEventListener('click', () => openMenu(!menuOpen()));
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen()) { e.stopPropagation(); openMenu(false); opener.focus(); } });
 
   // ---- Stars
   const sky = $('#stars');
@@ -390,7 +389,7 @@
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
     const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
     map.on('mousemove', e => { map.getCanvas().style.cursor = measuring ? 'crosshair' : hit(e.point) ? 'pointer' : ''; });
-    map.on('click', e => { if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); if (small.matches) openNames(false); });
+    map.on('click', e => { openMenu(false); if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); });
     calm(); boxes(); drawScale(); compass();
   }
   // MapLibre works out the place under every finger and pointer move, which in relief waits for the graphics chip each time.
@@ -541,7 +540,7 @@
     if (on) choose(null);
     measuring = on; legs.length = 0; $('#measure').setAttribute('aria-pressed', on);
     map.doubleClickZoom[on ? 'disable' : 'enable']();                // quick taps are two points, not a zoom
-    if (on) openNames(false);
+    if (on) openMenu(false);
     drawn();
     if (!on) card.hidden = !chosen;
   }
@@ -681,6 +680,6 @@
   addEventListener('keydown', e => {
     if (e.target.matches('input[type=search]') || e.metaKey || e.ctrlKey || e.altKey) return;
     const l = LAYERS.find(l => l.key === e.key);
-    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'm' && map) measure(!measuring); else if (e.key === 'Escape' && map) measuring ? measure(false) : choose(null);
+    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'm' && map) measure(!measuring); else if (e.key === 'Escape' && menuOpen()) openMenu(false); else if (e.key === 'Escape' && map) measuring ? measure(false) : choose(null);
   });
 }

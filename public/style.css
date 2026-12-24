@@ -60,8 +60,13 @@ claude-share{display:contents}
 #card .x{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
-#names{position:fixed;right:var(--right);top:var(--t);width:216px;padding:8px}
-#names-open{display:block;width:100%;height:36px;padding:0 12px;text-align:left;font:600 16px/1 "Mars Semibold",sans-serif}
+#settings{position:fixed;right:var(--right);top:var(--t);width:54px}#settings.open{width:236px;z-index:4;background:linear-gradient(160deg,rgb(var(--tint)/.66),rgb(var(--tint)/.78))}
+#settings-open{display:flex;justify-content:center;align-items:center;width:100%;height:54px;border-radius:var(--r)}
+#settings-open b{display:none;font:600 18px/1 "Mars Semibold",sans-serif}#settings:not(.open) :is(.shut,#menu),.open .gear{display:none}
+#settings:not(.open) #settings-open:hover{background:#ffffff1f}
+.open #settings-open{justify-content:space-between;padding:0 16px 0 20px}.open #settings-open b{display:block}
+#menu{padding:0 8px 8px;max-height:calc(100dvh - var(--t) - var(--b) - 54px);overflow-y:auto}
+#menu h2{margin:0;padding:2px 12px 6px;font:500 13px/1.4 "Mars Medium",sans-serif;color:var(--soft)}
 #kinds label{display:grid;grid-template-columns:1fr auto 38px;gap:10px;align-items:center;min-height:40px;padding:0 10px 0 12px;border-radius:18px;cursor:pointer}
 #kinds label:hover{background:#ffffff14}
 #kinds small{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
@@ -69,7 +74,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #kinds input::after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:linear-gradient(#fff,#e9dcd3);box-shadow:0 1px 4px #0007;transition:translate .25s cubic-bezier(.3,1.5,.6,1)}
 #kinds input:checked{background:var(--dusk)}#kinds input:checked::after{translate:14px}
 
-#tools{position:fixed;right:var(--right);top:max(50% - 25px,var(--t) + 384px);display:grid;padding:4px;border-radius:28px}
+#tools{position:fixed;right:var(--right);top:min(max(50% - 25px,var(--t) + 424px),100% - var(--b) - 284px);display:grid;padding:4px;border-radius:28px}
 #tools button{width:46px;height:46px;border-radius:50%;display:grid;place-items:center}
 #tools button:hover{background:#ffffff1f}#tools button[aria-pressed=true]{background:var(--dusk);color:#0c1c29}
 
@@ -107,14 +112,11 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   #card .graph~dl{grid-template-columns:repeat(4,auto);gap:0 10px}#card .graph~dl dd{font-size:14px;white-space:nowrap}#card .graph~.probe{margin-bottom:8px}
 }
 @media(max-width:600px),(max-width:1000px) and (max-height:700px){
-  #names{width:auto;border-radius:26px;padding:0}#names-open{height:52px;padding:0 20px;width:98px;margin-left:auto}
-  #names.open{width:216px;padding:0 8px 8px;z-index:4}#kinds{max-height:calc(100dvh - var(--t) - var(--b) - 62px);overflow-y:auto}
   #layers button{width:auto;grid-template-columns:40px 1fr;gap:0 8px;padding:6px}#layers img{width:40px;height:40px;border-radius:11px}#layers small{display:none}#layers b{grid-row:1/3;align-self:center;font-size:14px}
 }
-@media(max-width:600px),(max-height:700px){#names:not(.open) #kinds{display:none}}
 @media(max-width:600px){
   :root{--gap:10px;--wide:calc(100vw - var(--l) - var(--right))}
-  #left,#find{width:calc(var(--wide) - 108px)}#left #card{width:var(--wide)}#find:focus-within{width:var(--wide);z-index:2}
+  #left,#find{width:calc(var(--wide) - 64px)}#left #card{width:var(--wide)}#find:focus-within{width:var(--wide);z-index:2}
   #left{z-index:3}h1{padding-left:16px;font-size:19px}#q{padding-inline:8px 10px}
   #dock{width:100%;padding:6px}
   #read{width:auto;padding:10px 14px;border-radius:20px}#ramp,#ticks{width:220px}#ticks{margin-bottom:4px}
@@ -134,10 +136,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   #tools{bottom:calc(var(--b) + 112px)}
   #left #card{max-height:calc(100dvh - var(--t) - var(--b) - 190px);overflow-y:auto}
 }
-/* A phone on its side: view controls in a row beside Names, readout and layers side by side. */
+/* A phone on its side: view controls in a row beside Settings, readout and layers side by side. */
 @media(max-height:480px){
-  :root{--gap:10px;--page:min(360px,calc(100vw - 402px - var(--l) - var(--right)))}
-  #tools{top:var(--t);bottom:auto;right:calc(var(--right) + 108px);display:flex;padding:3px}
+  :root{--gap:10px;--page:min(360px,calc(100vw - 358px - var(--l) - var(--right)))}
+  #tools{top:var(--t);bottom:auto;right:calc(var(--right) + 64px);display:flex;padding:3px}
   #left,#find,#left #card{width:var(--page)}#left{z-index:3}#find:focus-within{width:min(360px,calc(100vw - var(--l) - var(--right)))}
   #left #card{max-height:calc(100dvh - var(--t) - var(--b) - 62px);overflow-y:auto}
   #foot{grid-template-columns:auto minmax(0,1fr)}#dock{grid-column:2;justify-self:end;width:min(100%,430px)}#legend{display:none}#read{width:auto}

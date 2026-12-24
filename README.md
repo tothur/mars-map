@@ -64,7 +64,7 @@ The ruler button, or `M`, measures: tap where a line starts and where it ends, a
 
 ## Names
 
-2,054 features from the USGS Gazetteer of Planetary Nomenclature. Regions, craters and valleys are on; mountains, albedo areas and other landforms can be switched on.
+2,054 features from the USGS Gazetteer of Planetary Nomenclature. Regions, craters and valleys are on; mountains, albedo areas and other landforms can be switched on in Settings, the gear at the top right.
 
 - Regions: Terra, Planitia, Planum, Vastitas, Palus, Chaos
 - Valleys: Vallis, Chasma, Fossa, Labyrinthus
