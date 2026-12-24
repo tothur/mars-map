@@ -8,9 +8,9 @@
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   const KINDS = [
-    { id: 'landing', name: 'Landing sites', on: true }, { id: 'rover', name: 'Rover paths', on: true },
-    { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true },
-    { id: 'mountain', name: 'Mountains', on: false }, { id: 'albedo', name: 'Albedo areas', on: false }, { id: 'other', name: 'Other', on: false }
+    { id: 'landing', name: 'Landing sites', on: true, dot: '#8ff0bb' }, { id: 'rover', name: 'Rover paths', on: true, dot: '#8ff0bb' },
+    { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true, dot: '#a9d4f5' },
+    { id: 'mountain', name: 'Mountains', on: false, dot: '#ffd98a' }, { id: 'albedo', name: 'Albedo areas', on: false, dot: '#ffc08a' }, { id: 'other', name: 'Other', on: false }
   ];
   const TYPES = { Terra: 'Highland region', Planitia: 'Plain', Planum: 'Plateau', Vastitas: 'Lowland region', Palus: 'Small plain', Chaos: 'Chaos terrain', Crater: 'Crater', Vallis: 'Valley', Chasma: 'Canyon', Fossa: 'Trough', Labyrinthus: 'Valley network', Mons: 'Mountain', Tholus: 'Domed mountain', Patera: 'Volcanic crater', Albedo: 'Albedo area', Catena: 'Crater chain', Cavus: 'Hollow', Collis: 'Hills', Dorsum: 'Ridge', Fluctus: 'Flow terrain', Labes: 'Landslide', Lingula: 'Plateau lobe', Macula: 'Dark spot', Mensa: 'Mesa', Rupes: 'Scarp', Scopulus: 'Irregular scarp', Serpens: 'Sinuous ridge', Sulcus: 'Furrows', Unda: 'Dunes' };
   const typeOf = n => n.agency ? `${n.type}, ${n.agency}` : TYPES[n.type] || n.type;
@@ -184,7 +184,7 @@
   $('#ramp').style.background = `linear-gradient(90deg,${RAMP.map(([m, c]) => `${c} ${((m + 8200) / 295).toFixed(1)}%`)})`;
   $('#ticks').innerHTML = [[-8200, '−8 km'], [0, '0'], [8000, '8'], [21300, '21 km']].map(([m, t]) => `<span style="left:${(m + 8200) / 295}%">${t}</span>`).join('');
   $('#blend').value = blend;
-  $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}">${k.name}<small></small><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}></label>`).join('');
+  $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}" class="${k.id}"${k.dot ? ` style="--dot:${k.dot}"` : ''}><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}>${k.name}<small></small></label>`).join('');
 
   let map, names = [], byId = new Map(), hideTimer;
   const show = (id, op) => parts(id).forEach(i => {
@@ -275,7 +275,7 @@
 
   function count() {
     q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
-    KINDS.forEach(k => { $(`#kind-${k.id}`).previousElementSibling.textContent = (names.filter(n => n.kind === k.id).length || '').toLocaleString('en'); });
+    KINDS.forEach(k => { $(`#kind-${k.id}`).parentElement.lastElementChild.textContent = (names.filter(n => n.kind === k.id).length || '').toLocaleString('en'); });
   }
   const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' ? 'rover' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
 
