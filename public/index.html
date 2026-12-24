@@ -14,7 +14,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <canvas id="stars" aria-hidden="true"></canvas>
@@ -37,6 +37,7 @@
     <h2>Map</h2>
     <button id="flat" type="button" aria-pressed="false" aria-label="Flat map"><span>Globe</span><span>Flat map</span></button>
     <label id="mix" for="blend"><span>CTX blend</span><input id="blend" type="range" min="0" max="100" value="0"></label>
+    <label id="ocean" for="sea"><input id="sea" type="checkbox" role="switch" aria-describedby="sea-note"><span>Ancient ocean shoreline</span><small id="sea-note">Proposed: −2,540 m, the level of 17 deltas (Di Achille &amp; Hynek 2010)</small></label>
     <h2 id="kinds-title">Names</h2>
     <div id="kinds" role="group" aria-labelledby="kinds-title"></div>
     <p class="credit"></p>
@@ -71,6 +72,6 @@
 <script src="vendor/maplibre-gl.js"></script>
 <script src="sources.js"></script>
 <script src="glass.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

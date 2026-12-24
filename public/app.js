@@ -218,7 +218,7 @@
     const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
     $('#layer-color small').textContent = color ? color.tint.note : LAYERS.find(l => l.id === 'color').note;
     $('#layer-ctx b').textContent = on ? 'HiRISE' : l.name; $('#layer-ctx small').textContent = on ? on.note : l.note;
-    for (const p of document.querySelectorAll('.credit')) p.textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + (on || color).credit : '') + '. Names: IAU / USGS';
+    for (const p of document.querySelectorAll('.credit')) p.textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + (on || color).credit : '') + (saved.sea ? '. Shoreline: Di Achille & Hynek 2010' : '') + '. Names: IAU / USGS';
   }
   function pick(id, focus) { layer = id; keep({ layer }); paintLayers(); if (focus) $('#layer-' + id).focus(); }
   dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
@@ -379,6 +379,8 @@
       label();
       paintLayers();
       if (saved.relief) setRelief(true);
+      if (saved.sea) setSea(true);
+      map.on('moveend', () => { if (saved.sea) seaNote(); });
       if (!fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && v?.n) && !v) keep({});
       map.once('idle', () => { fail(''); root.dataset.ready = ''; settled = true; readout(map.getCenter()); offline(); follow(); setTimeout(() => keep({ opening: false }), 4000); });
     });
@@ -485,6 +487,42 @@
   $('#relief').onclick = () => { if (!map) return; const on = !saved.relief; setRelief(on); map.easeTo({ pitch: on ? 60 : 0, zoom: on ? Math.max(map.getZoom(), 4.5) : map.getZoom(), duration: 1200 }); };
   $('#flat').setAttribute('aria-pressed', !!saved.flat);
   $('#flat').onclick = () => { if (!map) return; keep({ flat: !saved.flat }); map.setProjection({ type: saved.flat ? 'mercator' : 'globe' }); $('#flat').setAttribute('aria-pressed', saved.flat); };
+
+  // ---- Proposed ancient ocean: rings from tools/trace_shoreline.py, loaded when first asked for
+  const SHORE = 13;
+  let sea;
+  function loadSea() {
+    return sea ||= fetch(new URL('data/shoreline.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(areas => {
+      const open = r => { let x = 0, y = 0; const p = []; for (let i = 0; i < r.length; i += 2) p.push([(x += r[i]) / 1000, (y += r[i + 1]) / 1000]); return p; };
+      const polygons = areas.map(a => a.map(open)), lines = [];
+      // The cut along 180 degrees and the pole close the shapes but are no shore.
+      const cut = (a, b) => (Math.abs(a[0]) === 180 && a[0] === b[0]) || (a[1] === 90 && b[1] === 90);
+      for (const r of polygons.flat()) {
+        let run = [r[0]];
+        for (let i = 1; i < r.length; i++) if (cut(r[i - 1], r[i])) { if (run.length > 1) lines.push(run); run = [r[i]]; } else run.push(r[i]);
+        if (run.length > 1) lines.push(run);
+      }
+      const f = (type, coordinates) => ({ type: 'Feature', properties: {}, geometry: { type, coordinates } });
+      // Simplifying a shape this intricate leaves false slivers at overview zooms, so it is drawn in full.
+      map.addSource('sea', { type: 'geojson', maxzoom: 10, tolerance: 0, data: f('MultiPolygon', polygons) });
+      map.addSource('shore', { type: 'geojson', maxzoom: 10, data: f('MultiLineString', lines) });
+      // The trace is good to about 1 km, so it bows out before the view gets sharper than that.
+      const until = v => by(SHORE - 1, v, SHORE, 0), add = l => map.addLayer({ maxzoom: SHORE, ...l }, 'mark-glow');
+      add({ id: 'sea', type: 'fill', source: 'sea', paint: { 'fill-color': '#2b7fd6', 'fill-opacity': until(.3), 'fill-antialias': false } });
+      add({ id: 'shore-glow', type: 'line', source: 'shore', paint: { 'line-color': '#06182a', 'line-width': 5, 'line-blur': 3, 'line-opacity': until(.55) } });
+      add({ id: 'shore', type: 'line', source: 'shore', layout: { 'line-join': 'round' }, paint: { 'line-color': '#8fe3ff', 'line-width': by(2, 1.2, 8, 2.2), 'line-opacity': until(1) } });
+    }).catch(e => { sea = null; throw e; });
+  }
+  const SEA_NOTE = $('#sea-note').textContent;
+  function seaNote(text) { $('#sea-note').textContent = text || (saved.sea && map?.getZoom() > SHORE - .5 ? 'On, but too close here to show it. Zoom out.' : SEA_NOTE); }
+  function setSea(on) {
+    $('#sea').checked = on; keep({ sea: on }); sharp = null; closeNote(); seaNote();
+    if (!on && !sea) return;
+    loadSea().then(() => { for (const l of ['sea', 'shore-glow', 'shore']) map.setLayoutProperty(l, 'visibility', saved.sea ? 'visible' : 'none'); })
+      .catch(e => { console.warn('No shoreline:', e.message); $('#sea').checked = false; keep({ sea: false }); sharp = null; closeNote(); seaNote('It did not load. Check the connection and try again.'); });
+  }
+  $('#sea').checked = !!saved.sea;
+  $('#sea').onchange = e => { if (map?.getLayer('path-edge')) setSea(e.target.checked); else keep({ sea: e.target.checked }); };
 
   // ---- Outline of the chosen feature: a true circle for craters, the catalogued extent for the rest
   function outline(n) {

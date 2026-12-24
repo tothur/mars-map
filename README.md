@@ -71,6 +71,10 @@ The ruler button, or `M`, measures: tap where a line starts and where it ends, a
 
 A name appears once its feature is large enough on screen; by zoom 8 all may appear, and closer in none hides another. Seven features lie beyond 85° latitude, where the map projection ends, so their labels sit at that edge.
 
+## Ancient ocean shoreline
+
+The switch in Settings draws the shoreline proposed by Di Achille & Hynek (2010, [doi:10.1038/ngeo891](https://doi.org/10.1038/ngeo891)): 17 river deltas that open onto the northern lowlands sit near one level, -2540 m, give or take 177 m. It is off until asked for. `tools/trace_shoreline.py` traces that level on today's MOLA heights and keeps the part that connects to the northern plains, so Hellas and Argyre stay out. It is a new trace, not the authors' own drawing, and it assumes the ground has not moved since. Some of the canyons and channels it floods may be younger than the ocean. Ground north of 76° N counts as sea, since today's polar cap is younger. The trace is good to about 1 km, so it fades out at zoom 13. Whether there was an ocean, and at what level, is still debated.
+
 ## Keys
 
 `1` `2` `3` layers, `/` search, `M` measures, arrow keys and `+` `-` move the map, `Esc` closes the card. A place's address, such as `#jezero`, can be bookmarked.
@@ -79,7 +83,7 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 - `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/rover-worker.js` fetches the rover paths; `public/glass.js` refraction (Chromium only, other browsers get a blur)
 - `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
-- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp)
+- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py`, `trace_shoreline.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp, contourpy, shapely)
 - `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites
 
 Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.
