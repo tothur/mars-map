@@ -1,1 +1,50 @@
-# mars-map
+# Mars map
+
+A full-screen map of Mars, as a globe or flat, with three layers and every IAU place name.
+
+    node serve.mjs        # then open http://localhost:8080
+
+There is no build step and nothing to install. `public/` is the whole site: put it on any static host.
+
+## Install it as an app
+
+Serve it over HTTPS (or use `localhost`), then:
+
+- iPhone and iPad: Safari, Share, Add to Home Screen
+- Android and desktop Chrome or Edge: Install app in the menu
+
+It opens full screen with its own icon. After the first visit the whole globe works offline at overview zoom; closer views work offline where you have already looked. Live CTX and Color close-ups need a connection.
+
+## Layers
+
+| Layer | Source | Shipped in `tiles/` | Live when zoomed in |
+|---|---|---|---|
+| Elevation | MGS MOLA, 463 m heights, shaded and colored here | to 650 m per pixel | – |
+| Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | to 232 m, Esri |
+| CTX | Murray Lab global mosaic V01 | to 1.3 km | to 5 m, Esri |
+
+Live tiles come from `astro.arcgis.com`. If it cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
+
+## Names
+
+2,054 features from the USGS Gazetteer of Planetary Nomenclature. Regions, craters and valleys are on; mountains, albedo areas and other landforms can be switched on.
+
+- Regions: Terra, Planitia, Planum, Vastitas, Palus, Chaos
+- Valleys: Vallis, Chasma, Fossa, Labyrinthus
+
+A name appears once its feature is large enough on screen; by zoom 8 all may appear, and closer in none hides another. Seven features lie beyond 85° latitude, where the map projection ends, so their labels sit at that edge.
+
+## Keys
+
+`1` `2` `3` layers, `/` search, arrow keys and `+` `-` move the map, `Esc` closes the card. A place's address, such as `#jezero`, can be bookmarked.
+
+## Files
+
+- `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/glass.js` refraction (Chromium only, other browsers get a blur)
+- `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
+- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py` (Python with numpy, pillow, tifffile, imagecodecs, pyshp)
+- `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites
+
+Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.
+
+Credits: NASA, JPL, MSSS, The Murray Lab (Caltech), Esri, USGS Astrogeology, IAU. MapLibre GL JS (BSD-3), Instrument Sans (OFL).

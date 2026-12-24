@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mars map</title>
+<meta name="claude:search" content="Interactive map of Mars on a draggable globe or flat map, with three layers: shaded MOLA elevation, Viking global colour and MRO CTX imagery. Every IAU region, crater and valley name is labelled and searchable. Dark full-screen view with translucent liquid-glass controls, like a planetary Google Earth.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07050a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mars">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div id="halo" aria-hidden="true"></div>
+<div id="map"></div>
+<div id="limb" aria-hidden="true"></div>
+
+<div id="left">
+  <form id="find" class="glass" role="search">
+    <label for="q"><h1>Mars</h1></label>
+    <input id="q" type="search" placeholder="Search names" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
+    <ul id="hits" role="listbox" aria-label="Matching names" hidden></ul>
+  </form>
+  <article id="card" class="glass" aria-live="polite" hidden></article>
+</div>
+
+<section id="names" class="glass" aria-label="Names shown on the map">
+  <button id="names-open" type="button" aria-expanded="true" aria-controls="kinds">Names</button>
+  <div id="kinds"></div>
+</section>
+
+<div id="tools" class="glass" role="group" aria-label="View controls">
+  <button id="in" type="button" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="out" type="button" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button id="north" type="button" aria-label="Face north and level the view"><svg viewBox="0 0 24 24"><path d="M12 3l4.5 9h-9z" fill="currentColor"/><path d="M7.500 12h9L12 21z"/></svg></button>
+  <button id="relief" type="button" aria-pressed="false" aria-label="3D terrain"><svg viewBox="0 0 24 24"><path d="M2.500 18.500L9 7l4.200 7 2.300-3.500 6 8z"/></svg></button>
+  <button id="flat" type="button" aria-pressed="false" aria-label="Flat map"><svg viewBox="0 0 24 24"><path d="M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500zM9 4v13.500M15 6.500V20"/></svg></button>
+  <claude-share hidden><button type="button" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.500l4 4M6 11.500v8h12v-8"/></svg></button></claude-share>
+</div>
+
+<div id="foot">
+  <div id="read" class="glass">
+    <div id="legend">
+      <div id="ramp"></div>
+      <div id="ticks"></div>
+    </div>
+    <div id="where"><span id="pos">Move over the map</span><b id="ele"></b></div>
+    <div id="scale"><i></i><span></span></div>
+  </div>
+  <div id="dock" class="glass">
+    <div id="layers" role="radiogroup" aria-label="Map layer"><span id="puck" aria-hidden="true"></span></div>
+    <label id="mix" for="blend"><span>CTX blend</span><input id="blend" type="range" min="0" max="100" value="0"></label>
+  </div>
+</div>
+<p id="credit"></p>
+<p id="status" role="status">Loading Mars</p>
+<svg id="lenses" width="0" height="0" aria-hidden="true"></svg>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="sources.js"></script>
+<script src="glass.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

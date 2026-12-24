@@ -1,0 +1,367 @@
+{
+  const $ = s => document.querySelector(s), root = document.documentElement;
+  const R = 3396.19, SHEET = 8, DEM = 5;               // Mars radius km; sheet size in tiles; deepest shipped heights
+  const FULL = 2 * Math.PI * R / 512;                             // km per pixel at zoom 0
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  const KINDS = [
+    { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true },
+    { id: 'mountain', name: 'Mountains', on: false }, { id: 'albedo', name: 'Albedo areas', on: false }, { id: 'other', name: 'Other', on: false }
+  ];
+  const TYPES = { Terra: 'Highland region', Planitia: 'Plain', Planum: 'Plateau', Vastitas: 'Lowland region', Palus: 'Small plain', Chaos: 'Chaos terrain', Crater: 'Crater', Vallis: 'Valley', Chasma: 'Canyon', Fossa: 'Trough', Labyrinthus: 'Valley network', Mons: 'Mountain', Tholus: 'Domed mountain', Patera: 'Volcanic crater', Albedo: 'Albedo area', Catena: 'Crater chain', Cavus: 'Hollow', Collis: 'Hills', Dorsum: 'Ridge', Fluctus: 'Flow terrain', Labes: 'Landslide', Lingula: 'Plateau lobe', Macula: 'Dark spot', Mensa: 'Mesa', Rupes: 'Scarp', Scopulus: 'Irregular scarp', Serpens: 'Sinuous ridge', Sulcus: 'Furrows', Unda: 'Dunes' };
+  const STARTERS = ['olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
+
+  // ---- What this viewer had open last time
+  const KEY = 'mars-map';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { }
+  const keep = o => { Object.assign(saved, o); try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { } };
+  KINDS.forEach(k => { if (saved.kinds && k.id in saved.kinds) k.on = !!saved.kinds[k.id]; });
+  let layer = LAYERS.some(l => l.id === saved.layer) ? saved.layer : 'elevation';
+  let blend = clamp(+saved.blend || 0, 0, 100);
+
+  // ---- Shipped tiles: 8 x 8 tiles to a sheet, cut on demand
+  const sheets = new Map(), ROOM = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900 ? 7 : 14;
+  function sheet(set, z, sx, sy) {
+    const k = `${set}/${z}/${sx}_${sy}`;
+    let p = sheets.get(k);
+    if (p) sheets.delete(k);
+    else p = fetch(new URL(`tiles/${k}.webp`, document.baseURI)).then(r => { if (!r.ok) throw new Error(`${k}: ${r.status}`); return r.blob(); })
+      .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+    sheets.set(k, p);
+    p.catch(() => sheets.delete(k));
+    // A decoded sheet is 16 MB. Phones get a short list, and dropped ones are freed once nobody can still be cutting from them.
+    if (sheets.size > ROOM) { const [k0, old] = sheets.entries().next().value; sheets.delete(k0); setTimeout(() => old.then(b => b.close(), () => { }), 4000); }
+    return p;
+  }
+  maplibregl.addProtocol('sheet', async ({ url }) => {
+    const [set, z, x, y] = url.slice(8).split('/').map((v, i) => i ? +v : v);
+    const s = await sheet(set, z, Math.floor(x / SHEET), Math.floor(y / SHEET));
+    return { data: await createImageBitmap(s, x % SHEET * 256, y % SHEET * 256, 256, 256) };
+  });
+
+  // ---- Live tiles: fetched and reprojected off the main thread
+  let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
+  maplibregl.addProtocol('geo', ({ url }, abort) => new Promise((yes, no) => {
+    if (liveOff) return no(new Error('live tiles off'));
+    if (!geo) {
+      geo = new Worker(new URL('geo-worker.js', document.baseURI));
+      geo.onmessage = ({ data: { id, bitmap, error } }) => {
+        const j = jobs.get(id); jobs.delete(id);
+        if (bitmap) { good++; j ? j[0]({ data: bitmap }) : bitmap.close(); }
+        else { if (++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
+      };
+      geo.onerror = () => noLive();
+    }
+    const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
+    jobs.set(id, [yes, no]);
+    abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
+    geo.postMessage({ id, z, x, y, base: LAYERS.find(l => l.id === layerId).live.url });
+  }));
+  // The servers cannot be reached (offline, or a page that may not load from other sites): stay on the shipped tiles and say so.
+  function noLive() {
+    if (liveOff) return; liveOff = true;
+    for (const l of LAYERS) if (l.live) {
+      if (map?.getLayer(l.id + '-live')) { map.removeLayer(l.id + '-live'); map.removeSource(l.id + '-live'); }
+      l.note = l.baked; $(`#layer-${l.id} small`).textContent = l.note;
+    }
+  }
+
+  // ---- Heights under a point, bilinear, metres
+  const probe = Object.assign(document.createElement('canvas'), { width: 2, height: 2 }).getContext('2d', { willReadFrequently: true });
+  async function height(lng, lat, zoom) {
+    const z = clamp(Math.round(zoom), 2, DEM), N = 256 << z;
+    const X = ((lng + 180) / 360 % 1 + 1) % 1 * N - .5;
+    const Y = clamp((1 - Math.asinh(Math.tan(clamp(lat, -85, 85) * rad)) / Math.PI) / 2 * N - .5, 0, N - 1);
+    const x0 = clamp(Math.floor(X), 0, N - 1), y0 = Math.floor(Y), S = 256 * SHEET;
+    const s = await sheet('dem', z, Math.floor(x0 / S), Math.floor(y0 / S));
+    const px = Math.min(x0 % S, s.width - 2), py = Math.min(y0 % S, s.height - 2);
+    probe.drawImage(s, px, py, 2, 2, 0, 0, 2, 2);
+    const d = probe.getImageData(0, 0, 2, 2).data, h = i => d[i * 4] * 256 + d[i * 4 + 1] - 10000;
+    const fx = clamp(X - x0, 0, 1), fy = clamp(Y - y0, 0, 1);
+    return (h(0) * (1 - fx) + h(1) * fx) * (1 - fy) + (h(2) * (1 - fx) + h(3) * fx) * fy;
+  }
+  const metres = m => `${m < 0 ? '−' : ''}${Math.abs(Math.round(m / 10) * 10).toLocaleString('en')} m`;
+  const place = (lng, lat) => `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? 'S' : 'N'}, ${((lng % 360 + 360) % 360).toFixed(2)}° E`;
+
+  // ---- Map style
+  const ink = '#fffaf5', shade = '#1a0f0be0';
+  const by = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
+  const km = (...stops) => ['interpolate', ['linear'], ['get', 'km'], ...stops];
+  const kind = (cases, other) => ['match', ['get', 'kind'], ...Object.entries(cases).flat(), other];
+  // One layer for every name, so the most important one wins wherever two would overlap.
+  const lettering = {
+    'text-field': ['case', ['==', ['get', 'kind'], 'region'], ['upcase', ['get', 'name']], ['get', 'name']],
+    'text-font': kind({ region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
+    'text-size': by(
+      1, kind({ region: km(300, 11, 4000, 14), valley: km(300, 12, 3000, 16) }, 12),
+      4, kind({ region: km(300, 13, 4000, 20), valley: km(200, 13, 3000, 20), crater: km(20, 12, 400, 15) }, 13),
+      8, kind({ region: km(100, 15, 4000, 28), valley: km(20, 14, 1500, 21), crater: km(5, 13, 150, 19), albedo: 18, mountain: 16 }, 14)),
+    'text-letter-spacing': kind({ region: .2, albedo: .16, valley: .04 }, 0),
+    'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 3
+  };
+  const lettered = {
+    'text-color': kind({ valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
+    'text-halo-color': kind({ valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
+  };
+  const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']]];
+  const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
+  const style = {
+    version: 8,
+    projection: { type: saved.flat ? 'mercator' : 'globe' },
+    sources: {
+      ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: l.shipped }])),
+      ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
+      dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
+      names: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      mark: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+    },
+    layers: [
+      { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
+      ...rasters.flatMap(id => [id, id + '-live'].filter(s => s === id || LAYERS.find(l => l.id === id).live).map(s => ({
+        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: 5.5 }), layout: { visibility: 'none' },
+        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': id === 'color' ? .3 : 0 }
+      }))),
+      { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
+      { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
+      { id: 'names', type: 'symbol', source: 'names', filter: onNow(), layout: { ...lettering, 'symbol-sort-key': ['get', 'rank'] }, paint: lettered },
+      { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } }
+    ]
+  };
+
+  // ---- Dock
+  const dock = $('#layers');
+  dock.insertAdjacentHTML('beforeend', LAYERS.map(l => `<button type="button" role="radio" id="layer-${l.id}" data-id="${l.id}" title="Press ${l.key}"><img src="thumbs/${l.id}.webp" alt=""><b>${l.name}</b><small>${l.note}</small></button>`).join(''));
+  $('#ramp').style.background = `linear-gradient(90deg,${RAMP.map(([m, c]) => `${c} ${((m + 8200) / 295).toFixed(1)}%`)})`;
+  $('#ticks').innerHTML = [[-8200, '−8 km'], [0, '0'], [8000, '8'], [21300, '21 km']].map(([m, t]) => `<span style="left:${(m + 8200) / 295}%">${t}</span>`).join('');
+  $('#blend').value = blend;
+  $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}">${k.name}<small></small><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}></label>`).join('');
+
+  let map, names = [], byId = new Map(), chosen = null, hideTimer;
+  const show = (id, op) => [id, id + '-live'].forEach(i => {
+    if (!map.getLayer(i)) return;
+    if (op) map.setLayoutProperty(i, 'visibility', 'visible');
+    map.setPaintProperty(i, 'raster-opacity', op);
+  });
+  function paintLayers() {
+    const base = layer === 'ctx';
+    dock.querySelectorAll('button').forEach((b, i) => {
+      const on = b.dataset.id === layer;
+      b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1;
+      if (on) $('#puck').style.translate = i * 100 + '%';
+    });
+    $('#legend').hidden = layer !== 'elevation';
+    $('#mix').classList.toggle('off', base); $('#blend').disabled = base;
+    $('#blend').style.setProperty('--v', blend + '%');
+    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + '. Names: IAU / USGS';
+    if (!map) return;
+    const want = { [layer]: base ? 1 : 1 - blend / 100 * .85 };
+    if (base || blend) want.ctx = 1;
+    // Keep what is underneath visible until the fade above it has finished.
+    for (const id of rasters) if (want[id]) show(id, want[id]); else if (rasters.indexOf(id) > rasters.indexOf(layer)) show(id, 0);
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { for (const id of rasters) if (!want[id]) { show(id, 0);[id, id + '-live'].forEach(i => map.getLayer(i) && map.setLayoutProperty(i, 'visibility', 'none')); } }, 600);
+  }
+  function pick(id, focus) { layer = id; keep({ layer }); paintLayers(); if (focus) $('#layer-' + id).focus(); }
+  dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
+  dock.addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+    e.preventDefault(); pick(LAYERS[(LAYERS.findIndex(l => l.id === layer) + d + 3) % 3].id, true);
+  });
+  $('#blend').addEventListener('input', e => { blend = +e.target.value; keep({ blend }); paintLayers(); });
+  const setKind = (id, on) => {
+    KINDS.find(k => k.id === id).on = on; $('#kind-' + id).checked = on;
+    keep({ kinds: Object.fromEntries(KINDS.map(k => [k.id, k.on])) });
+    if (map?.getLayer('names')) map.setFilter('names', onNow());
+  };
+  $('#kinds').addEventListener('change', e => setKind(e.target.id.slice(5), e.target.checked));
+  const panel = $('#names'), small = matchMedia('(max-width:760px),(max-height:640px)');
+  const openNames = on => { panel.classList.toggle('open', on); $('#names-open').setAttribute('aria-expanded', on || !small.matches); };
+  openNames(false);
+  small.addEventListener('change', () => openNames(false));
+  $('#names-open').addEventListener('click', () => { if (small.matches) openNames(!panel.classList.contains('open')); });
+
+  // ---- Stars
+  const sky = $('#stars');
+  function stars() {
+    const dpr = Math.min(2, devicePixelRatio || 1), w = sky.width = innerWidth * dpr, h = sky.height = innerHeight * dpr, g = sky.getContext('2d');
+    let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < w * h / dpr / dpr / 2600; i++) {
+      const m = rnd() ** 7;
+      g.globalAlpha = .18 + m * .8; g.fillStyle = ['#fff', '#dfeaff', '#ffe9d6'][i % 3];
+      g.beginPath(); g.arc(rnd() * w, rnd() * h, (.45 + m * 1.1) * dpr, 0, 7); g.fill();
+    }
+  }
+  stars(); addEventListener('resize', stars);
+
+  // ---- Start
+  const fail = m => { $('#status').textContent = m; };
+  const fonts = ['600 24px "Mars Semibold"', '500 24px "Mars Medium"', 'italic 500 24px "Mars Medium Italic"'].map(f => document.fonts.load(f, 'Aaēž').catch(() => { }));
+  const list = fetch(new URL('data/names.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+
+  Promise.all([list, ...fonts]).then(([data]) => {
+    names = data;
+    for (const n of names) {
+      n.key = plain(n.name); byId.set(n.id, n);
+      // First zoom at which a name may appear: when the feature is wide enough on screen to deserve one.
+      const need = { region: 30, crater: 16, valley: 40, mountain: 26, albedo: 40, other: 40 }[n.kind];
+      n.from = clamp(+Math.log2(need * FULL / (n.km || (n.kind === 'albedo' ? 900 : 60))).toFixed(2), 0, 8);
+      n.rank = -(n.km || 60) * { region: 1.8, crater: 1.5, valley: 1.1, mountain: 2, albedo: .5, other: .5 }[n.kind];
+    }
+    q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
+    KINDS.forEach(k => { $(`#kind-${k.id}`).previousElementSibling.textContent = names.filter(n => n.kind === k.id).length.toLocaleString('en'); });
+    start();
+  }).catch(e => { console.error(e); fail('The map data did not load. Check the connection and reload.'); });
+
+  // Perspective makes the visible disc smaller than the sphere's own radius r: seen from distance d above the surface.
+  const eye = () => innerHeight * 1.5, disc = r => eye() * Math.tan(Math.asin(r / (eye() + r)));
+  function fitGlobe() {
+    const k = Math.sin(Math.atan(Math.min(innerWidth * .46, innerHeight * .425) / eye()));
+    return Math.log2(eye() * k / (1 - k) * 2 * Math.PI / 512);
+  }
+  function start() {
+    paintLayers();
+    const v = saved.view;
+    try {
+      map = new maplibregl.Map({
+        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: 14, fadeDuration: quiet ? 0 : 250,
+        center: v ? v.c : [-88, 4], zoom: v ? v.z : fitGlobe(), bearing: v ? v.b : 0, pitch: v ? v.p : 0, canvasContextAttributes: { antialias: true }
+      });
+    } catch (e) { console.error(e); return fail('This map needs WebGL 2, which this browser has turned off.'); }
+    window.mars = map;
+    map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
+    map.on('load', () => {
+      map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank } })) });
+      paintLayers();
+      if (saved.relief) setRelief(true);
+      if (!fromHash() && !v) keep({});
+      map.once('idle', () => { fail(''); root.dataset.ready = ''; });
+    });
+    map.on('render', orb);
+    map.on('move', () => { drawScale(); compass(); });
+    map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch() } }); if (!pointer) readout(map.getCenter()); });
+    map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
+    const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
+    map.on('mousemove', e => { map.getCanvas().style.cursor = hit(e.point) ? 'pointer' : ''; });
+    map.on('click', e => { const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); if (small.matches) openNames(false); });
+    drawScale(); compass(); readout(map.getCenter());
+  }
+
+  // ---- Halo and shaded limb follow the globe
+  function orb() {
+    const z = map.getZoom(), px = 2 * disc(512 * 2 ** z / 2 / Math.PI / Math.max(.05, Math.cos(map.getCenter().lat * rad)));
+    const f = saved.flat ? 0 : clamp(1 - map.getPitch() / 25, 0, 1) * clamp((5.2 - z) / 1.4, 0, 1);
+    for (const el of [$('#halo'), $('#limb')]) { el.style.opacity = f; if (f) el.style.scale = px / 710; }
+  }
+
+  // ---- Readout, scale, compass
+  let pointer = false, turn = 0;
+  async function readout(p) {
+    if (!isFinite(p.lng) || !isFinite(p.lat)) return;
+    const t = ++turn;
+    $('#pos').textContent = place(p.lng, p.lat);
+    try { const h = await height(p.lng, p.lat, map.getZoom() + 1); if (t === turn) $('#ele').textContent = metres(h); } catch { if (t === turn) $('#ele').textContent = ''; }
+  }
+  function dist(a, b) { const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); }
+  function drawScale() {
+    const p = map.project(map.getCenter()), per = dist(map.unproject([p.x - 20, p.y]), map.unproject([p.x + 20, p.y])) / 40;
+    if (!(per > 0)) return;
+    const most = per * 130, e = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].find(k => k * e <= most) * e;
+    $('#scale i').style.width = n / per + 'px';
+    $('#scale span').textContent = n >= 1 ? `${n.toLocaleString('en')} km` : `${Math.round(n * 1000)} m`;
+  }
+  const compass = () => { $('#north svg').style.rotate = -map.getBearing() + 'deg'; };
+
+  // ---- Tools
+  $('#in').onclick = () => map?.zoomIn(); $('#out').onclick = () => map?.zoomOut();
+  $('#north').onclick = () => map?.easeTo({ bearing: 0, pitch: 0 });
+  function setRelief(on) {
+    // MapLibre scales heights for Earth's circumference, so correct for Mars, then exaggerate 2.5 times.
+    map.setTerrain(on ? { source: 'dem', exaggeration: 40075.017 / (2 * Math.PI * R) * 2.5 } : null);
+    $('#relief').setAttribute('aria-pressed', on); keep({ relief: on });
+  }
+  $('#relief').onclick = () => { if (!map) return; const on = !saved.relief; setRelief(on); map.easeTo({ pitch: on ? 60 : 0, zoom: on ? Math.max(map.getZoom(), 4.5) : map.getZoom(), duration: 1200 }); };
+  $('#flat').setAttribute('aria-pressed', !!saved.flat);
+  $('#flat').onclick = () => { if (!map) return; keep({ flat: !saved.flat }); map.setProjection({ type: saved.flat ? 'mercator' : 'globe' }); $('#flat').setAttribute('aria-pressed', saved.flat); };
+
+  // ---- Outline of the chosen feature: a true circle for craters, the catalogued extent for the rest
+  function outline(n) {
+    if (!n.km) return [];
+    if (n.kind === 'crater') {
+      const a = n.km / 2 / R, la = n.lat * rad, ring = [];
+      for (let i = 0; i <= 96; i++) {
+        const t = i / 48 * Math.PI, y = Math.asin(Math.sin(la) * Math.cos(a) + Math.cos(la) * Math.sin(a) * Math.cos(t));
+        ring.push([n.lon + Math.atan2(Math.sin(t) * Math.sin(a) * Math.cos(la), Math.cos(a) - Math.sin(la) * Math.sin(y)) / rad, y / rad]);
+      }
+      return ring;
+    }
+    let [w, s, e, t] = n.box; if (e < w) e += 360;
+    if (e - w >= 359 || e === w) return [];
+    const mid = (w + e) / 2, k = Math.round((n.lon - mid) / 360) * 360; w += k; e += k;
+    const line = (a, b, f) => Array.from({ length: 33 }, (_, i) => f(a + (b - a) * i / 32));
+    return [...line(w, e, x => [x, t]), ...line(t, s, y => [e, y]), ...line(e, w, x => [x, s]), ...line(s, t, y => [w, y])];
+  }
+
+  // ---- Card
+  const card = $('#card');
+  function choose(n, fly) {
+    chosen = n; card.hidden = !n;
+    const ring = n ? outline(n) : [];
+    map.getSource('mark')?.setData({ type: 'FeatureCollection', features: ring.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : [] });
+    if (map.getLayer('chosen')) map.setFilter('chosen', ['==', ['get', 'id'], n ? n.id : '']);
+    try { history.replaceState(null, '', n ? '#' + n.id : location.pathname + location.search); } catch { }
+    if (!n) return;
+    if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
+    const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
+    card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <p class="type">${esc(TYPES[n.type] || n.type)}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}</p>
+      <dl>${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div></dl>
+      <footer><button type="button" class="go">Zoom to</button><a href="https://planetarynames.wr.usgs.gov/Feature/${esc(n.ref)}" target="_blank" rel="noopener">IAU record</a></footer>`;
+    card.querySelector('.x').onclick = () => choose(null);
+    card.querySelector('.go').onclick = () => visit(n);
+    height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
+    if (fly) visit(n);
+  }
+  function visit(n) {
+    const px = Math.min(innerWidth, innerHeight) * .42, lat = clamp(n.lat, -84, 84);
+    const zoom = clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || 900)), 1.6, 12.5);
+    map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: innerWidth > 760 ? { left: 0, top: 0, bottom: 60, right: 0 } : { left: 0, right: 0, top: 200, bottom: 100 } });
+  }
+  function fromHash() { const n = byId.get(decodeURIComponent(location.hash.slice(1))); if (n) choose(n, true); return n; }
+  addEventListener('hashchange', () => { if (map) fromHash(); });
+
+  if (window.INSTALLABLE && 'serviceWorker' in navigator && isSecureContext) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is off:', e.message)));
+
+  // ---- Search
+  const q = $('#q'), hits = $('#hits'); let found = [], at = 0;
+  function search() {
+    const t = plain(q.value.trim());
+    found = !t ? STARTERS.map(i => byId.get(i)).filter(Boolean)
+      : names.map(n => [n.key === t ? 0 : n.key.startsWith(t) ? 1 : n.key.includes(' ' + t) ? 2 : n.key.includes(t) ? 3 : 9, n]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, 40).map(r => r[1]);
+    at = 0;
+    hits.innerHTML = found.length ? found.map((n, i) => `<li role="option" id="hit-${i}" data-i="${i}"><b>${esc(n.name)}</b><span>${esc(TYPES[n.type] || n.type)}${n.km ? ', ' + (n.km < 10 ? n.km : Math.round(n.km).toLocaleString('en')) + ' km' : ''}</span></li>`).join('') : `<li class="none">No feature is called “${esc(q.value.trim())}”</li>`;
+    hits.scrollTop = 0; mark(); openHits(true);
+  }
+  function mark() { hits.querySelectorAll('[role=option]').forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); }); if (found.length) q.setAttribute('aria-activedescendant', 'hit-' + at); else q.removeAttribute('aria-activedescendant'); }
+  function openHits(on) { hits.hidden = !on; q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen; } }
+  function take(n) { if (!n || !map) return; q.value = ''; q.blur(); openHits(false); choose(n, true); }
+  q.addEventListener('focus', () => names.length && search());
+  q.addEventListener('input', search);
+  q.addEventListener('blur', () => openHits(false));
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) at = (at + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length; mark(); }
+    else if (e.key === 'Escape') { q.value = ''; q.blur(); }
+  });
+  $('#find').addEventListener('submit', e => { e.preventDefault(); take(found[at]); });
+  hits.addEventListener('pointerdown', e => e.preventDefault());
+  hits.addEventListener('click', e => { const li = e.target.closest('[data-i]'); if (li) take(found[+li.dataset.i]); });
+
+  addEventListener('keydown', e => {
+    if (e.target.matches('input[type=search]') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const l = LAYERS.find(l => l.key === e.key);
+    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'Escape' && map) choose(null);
+  });
+}
