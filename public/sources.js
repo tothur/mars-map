@@ -10,6 +10,18 @@ window.LAYERS = [
   { id: 'color', key: '2', name: 'Color', shipped: 6, note: 'Viking, 232 m', baked: 'Viking, 1.3 km', credit: 'Color: NASA Viking MDIM 2.1 / USGS / Esri', live: { url: ESRI + 'MDIM/MapServer/tile/', depth: 7 } },
   { id: 'ctx', key: '3', name: 'CTX', shipped: 6, note: 'MRO, 5 m', baked: 'MRO, 1.3 km', credit: 'CTX V01: NASA/JPL/MSSS/The Murray Lab / Esri', live: { url: ESRI + 'CTX1/MapServer/tile/', depth: 12 } }
 ];
+// HiRISE imagery laid over CTX close up. The first mosaic wins wherever it has pixels, the next fills in around it.
+//   gain, offset: brightness matched to CTX, measured where they overlap
+const TREK = 'https://trek.nasa.gov/tiles/Mars/EQ/';
+window.CLOSEUP = {
+  // Where it is real HiRISE (tools/hirise_mask.py): 8 cells to a level 13 tile, from this column and row on
+  mask: { url: 'data/hirise.png', cells: 8 * 2 ** 14, x: 11686 * 8, y: 3245 * 8 },
+  from: 12, depth: 17, bounds: [76.7913, 17.5792, 77.7314, 18.6926], note: 'MRO, to 30 cm', credit: 'HiRISE: NASA/JPL/University of Arizona/USGS',
+  mosaics: [
+    { url: TREK + 'JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first_dd/1.0.0/default/default028mm/', gain: 1, offset: 0, bounds: [77.2229, 18.3068, 77.584, 18.6693] },
+    { url: TREK + 'NES_JEZ_MID_Visible_Mosaic_HiRISE_CTX_HRSC_GCS_MARS_07-10-2018/1.0.0/default/default028mm/', gain: 1.3, offset: -57, masked: true, bounds: [76.7913, 17.5792, 77.7314, 18.6926] }
+  ]
+};
 window.INSTALLABLE = true; // registers sw.js for offline use
 // Must match RAMP in tools/bake_tiles.py; live heights are colored with it too
 window.RAMP = [[-8200, '#1b1f5e'], [-6000, '#24479b'], [-4500, '#2f7bb5'], [-3000, '#5fb0b3'], [-1500, '#a9cfa6'], [0, '#ecdfa9'],

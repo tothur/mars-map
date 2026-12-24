@@ -1,16 +1,17 @@
-// Turns 512 px latitude/longitude tiles, pictures or heights, into Web Mercator tiles.
+// Turns latitude/longitude tiles, pictures or heights, into Web Mercator tiles.
 // Column x is shared: a mercator tile at zoom z spans exactly the width of a source tile at level z - 1.
 // Only rows differ, so each output row is a blend of two source rows.
-const S = 512, cache = new Map(), live = new Map();
+const S = 512, cache = new Map(), closeups = new Map(), live = new Map();
 
-function load(base, level, row, col, read, join) {
-  const url = `${base}${level}/${row}/${col}`;
+function load(base, level, row, col, read, join, store = cache, end = '') {
+  const url = `${base}${level}/${row}/${col}${end}`, cache = store;
   let p = cache.get(url);
   if (p) cache.delete(url);
   else p = fetch(url).then(async r => {
     if (r.status === 404) return null;                       // nothing there
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    try { return await read(r); } catch {
+    try { return await read(r); } catch (e) {
+      if (!join) throw e;
       // A few tiles are stored damaged on the server: rebuild those from the four finer ones.
       const four = await Promise.all([0, 1, 2, 3].map(i => fetch(`${base}${level + 1}/${2 * row + (i >> 1)}/${2 * col + (i & 1)}`).then(q => { if (!q.ok) throw new Error('damaged tile'); return read(q); })));
       return join(four);
@@ -18,7 +19,7 @@ function load(base, level, row, col, read, join) {
   });
   cache.set(url, p);
   p.catch(() => cache.delete(url));
-  if (cache.size > 48) cache.delete(cache.keys().next().value);
+  if (cache.size > (store === closeups ? 160 : 48)) cache.delete(cache.keys().next().value);
   return p;
 }
 
@@ -114,11 +115,62 @@ async function relief(id, z, x, y, base) {
   return createImageBitmap(out);
 }
 
+// ---- HiRISE: 256 px tiles from one or more mosaics, the first on top
+const C = 256;
+async function small(r) {
+  const b = await createImageBitmap(await r.blob()), g = new OffscreenCanvas(C, C).getContext('2d', { willReadFrequently: true });
+  g.drawImage(b, 0, 0); b.close();
+  return g.getImageData(0, 0, C, C).data;
+}
+let mask;
+const readMask = url => fetch(url).then(async r => {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const b = await createImageBitmap(await r.blob()), g = new OffscreenCanvas(b.width, b.height).getContext('2d');
+  g.drawImage(b, 0, 0);
+  return g.getImageData(0, 0, b.width, b.height);
+});
+async function closeup(id, z, x, y, { mosaics, mask: m }) {
+  const n = 2 ** z, level = z - 1, rows = C * 2 ** level, at = new Float64Array(C), out = new ImageData(C, C), o = out.data;
+  const north = r => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + r) / n)));
+  for (let r = 0; r < C; r++) at[r] = Math.min(rows - 1.001, Math.max(0, (.5 - north((r + .5) / C) / Math.PI) * rows - .5));
+  const first = Math.floor(at[0] / C), last = Math.floor((at[C - 1] + 1) / C);
+  const west = x / n * 360 - 180, east = west + 360 / n, top = north(0) * 180 / Math.PI, foot = north(1) * 180 / Math.PI;
+  let gaps = C * C, failed = 0;
+  for (const { url, gain, offset, masked, bounds: [w, s, e, t] } of mosaics) {
+    if (!gaps || east <= w || west >= e || top <= s || foot >= t) continue;
+    let src, soft;
+    try { if (masked) soft = await (mask ||= readMask(m.url).catch(e => { mask = null; throw e; })); src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
+    if (!live.has(id)) return null;
+    for (let r = 0; r < C; r++) {
+      const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / C) - first], b = src[Math.floor((v + 1) / C) - first];
+      if (!a || !b) continue;
+      let i = v % C * C * 4, j = (v + 1) % C * C * 4, k = r * C * 4;
+      const my = soft && (at[r] + .5) / rows * m.cells / 2 - m.y - .5, y0 = Math.floor(my), fy = my - y0;
+      if (soft && (y0 < 0 || y0 > soft.height - 2)) continue;
+      for (let c0 = 0; c0 < C; c0++, k += 4, i += 4, j += 4) {
+        if (o[k + 3] || a[i + 3] < 255 || b[j + 3] < 255) continue;
+        let see = 255;
+        if (soft) {
+          const mx = (x + (c0 + .5) / C) / n * m.cells - m.x - .5, x0 = Math.floor(mx), fx = mx - x0, q = (y0 * soft.width + x0) * 4, d = soft.data, u = soft.width * 4;
+          if (x0 < 0 || x0 > soft.width - 2) continue;
+          see = (d[q] * (1 - fx) + d[q + 4] * fx) * (1 - fy) + (d[q + u] * (1 - fx) + d[q + u + 4] * fx) * fy;
+          if (see < 1) continue;
+        }
+        for (let c = 0; c < 3; c++) o[k + c] = (a[i + c] + (b[j + c] - a[i + c]) * f) * gain + offset;
+        o[k + 3] = see; gaps--;
+      }
+    }
+  }
+  if (failed && gaps === C * C) throw new Error('no close-up');
+  return createImageBitmap(out);
+}
+
 onmessage = async ({ data }) => {
   if (data.ramp) return setRamp(data.ramp);
   if (data.cancel) return void live.delete(data.cancel);
-  const { id, z, x, y, base, heights } = data; live.set(id, 1);
+  const { id, z, x, y, base, heights, close } = data; live.set(id, 1);
   try {
+    if (close) { const bitmap = await closeup(id, z, x, y, close); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (heights) { const bitmap = await relief(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S);
     for (let r = 0; r < S; r++) {

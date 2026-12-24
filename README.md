@@ -29,7 +29,9 @@ The layout follows the space it gets, so it fits both screens and Split View. Fo
 
 The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the shipped MOLA heights (2.6 km).
 
-Live tiles come from `astro.arcgis.com`. If it cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
+Close up in and around Jezero crater, CTX turns into HiRISE at up to 30 cm per pixel, from NASA Trek (`CLOSEUP` in `sources.js`). Two mosaics are merged: the USGS 25 cm one made for the Perseverance landing on top, and around it JPL's wider one (76.8 to 77.7° E, 17.6 to 18.7° N: Jezero, Midway, northeast Syrtis), shown only where `data/hirise.png` says it is real HiRISE (55% of that box) and not CTX or HRSC filler. The two disagree by about 30 m where they meet. The map zooms further in there than elsewhere, and cards of places inside have a HiRISE button.
+
+Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
 
 ## Landing sites
 
@@ -52,7 +54,7 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 - `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/glass.js` refraction (Chromium only, other browsers get a blur)
 - `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
-- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py` (Python with numpy, pillow, tifffile, imagecodecs, pyshp)
+- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py` (Python with numpy, scipy, pillow, tifffile, imagecodecs, pyshp)
 - `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites
 
 Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.
