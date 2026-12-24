@@ -108,5 +108,16 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 }
 @media(max-width:400px){#layers button{grid-template-columns:32px 1fr;gap:0 7px}#layers img{width:32px;height:32px;border-radius:9px}}
 @media(max-height:640px){#tools{top:auto;bottom:130px;translate:0}#names:not(.open) #kinds{display:none}}
+/* A phone on its side: view controls in a row beside Names, readout and layers side by side. */
+@media(max-height:480px){
+  :root{--gap:10px}
+  #names{width:auto;border-radius:26px;padding:0}#names-open{height:52px;padding:0 20px;width:98px;margin-left:auto}
+  #names.open{width:216px;padding:0 8px 8px;z-index:4}#kinds{max-height:calc(100vh - 82px);overflow-y:auto}
+  #tools{top:var(--t);bottom:auto;right:calc(var(--right) + 108px);display:flex;padding:3px}
+  #left,#find,#left #card{width:min(360px,calc(100vw - 376px - env(safe-area-inset-left) - env(safe-area-inset-right)))}#left{z-index:3}#find:focus-within{width:min(360px,calc(100vw - 20px))}
+  #left #card{max-height:calc(100vh - 82px);overflow-y:auto;z-index:2}
+  #foot{grid-template-columns:auto minmax(0,1fr)}#dock{grid-column:2;justify-self:end;width:min(100%,430px)}#legend{display:none}#read{width:auto}
+  #layers button{width:auto;grid-template-columns:40px 1fr;gap:0 8px;padding:6px}#layers img{width:40px;height:40px;border-radius:11px}#layers small{display:none}#layers b{grid-row:1/3;align-self:center;font-size:14px}
+}
 @media(prefers-reduced-transparency:reduce){.glass{background:#1c110df2;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important}}

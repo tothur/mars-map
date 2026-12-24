@@ -8,11 +8,13 @@
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   const KINDS = [
+    { id: 'landing', name: 'Landing sites', on: true },
     { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true },
     { id: 'mountain', name: 'Mountains', on: false }, { id: 'albedo', name: 'Albedo areas', on: false }, { id: 'other', name: 'Other', on: false }
   ];
   const TYPES = { Terra: 'Highland region', Planitia: 'Plain', Planum: 'Plateau', Vastitas: 'Lowland region', Palus: 'Small plain', Chaos: 'Chaos terrain', Crater: 'Crater', Vallis: 'Valley', Chasma: 'Canyon', Fossa: 'Trough', Labyrinthus: 'Valley network', Mons: 'Mountain', Tholus: 'Domed mountain', Patera: 'Volcanic crater', Albedo: 'Albedo area', Catena: 'Crater chain', Cavus: 'Hollow', Collis: 'Hills', Dorsum: 'Ridge', Fluctus: 'Flow terrain', Labes: 'Landslide', Lingula: 'Plateau lobe', Macula: 'Dark spot', Mensa: 'Mesa', Rupes: 'Scarp', Scopulus: 'Irregular scarp', Serpens: 'Sinuous ridge', Sulcus: 'Furrows', Unda: 'Dunes' };
-  const STARTERS = ['olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
+  const typeOf = n => n.agency ? `${n.type}, ${n.agency}` : TYPES[n.type] || n.type;
+  const STARTERS = ['perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
 
   // ---- What this viewer had open last time
   const KEY = 'mars-map';
@@ -94,22 +96,27 @@
   const by = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
   const km = (...stops) => ['interpolate', ['linear'], ['get', 'km'], ...stops];
   const kind = (cases, other) => ['match', ['get', 'kind'], ...Object.entries(cases).flat(), other];
+  let chosen = null;
   // One layer for every name, so the most important one wins wherever two would overlap.
   const lettering = {
     'text-field': ['case', ['==', ['get', 'kind'], 'region'], ['upcase', ['get', 'name']], ['get', 'name']],
-    'text-font': kind({ region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
+    'text-font': kind({ landing: ['literal', ['Mars Semibold']], region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
     'text-size': by(
       1, kind({ region: km(300, 11, 4000, 14), valley: km(300, 12, 3000, 16) }, 12),
       4, kind({ region: km(300, 13, 4000, 20), valley: km(200, 13, 3000, 20), crater: km(20, 12, 400, 15) }, 13),
       8, kind({ region: km(100, 15, 4000, 28), valley: km(20, 14, 1500, 21), crater: km(5, 13, 150, 19), albedo: 18, mountain: 16 }, 14)),
     'text-letter-spacing': kind({ region: .2, albedo: .16, valley: .04 }, 0),
-    'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 3
+    'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 3,
+    // Landing sites are a pin with the name beside it, on whichever side has room; every other name sits on its feature,
+    // except that a crater with a lander in it may step aside for the lander's name.
+    'icon-image': kind({ landing: ['get', 'pin'] }, ''), 'icon-allow-overlap': true, 'text-optional': true, 'text-justify': 'auto',
+    'text-variable-anchor-offset': kind({ landing: ['literal', ['left', [.8, 0], 'right', [-.8, 0], 'top', [0, .7], 'bottom', [0, -.7]]] }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
   };
   const lettered = {
-    'text-color': kind({ valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
-    'text-halo-color': kind({ valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
+    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', '#b8f7d4'], valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
+    'text-halo-color': kind({ landing: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
   };
-  const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']]];
+  const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
   const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
   const style = {
     version: 8,
@@ -130,7 +137,7 @@
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
       { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
       { id: 'names', type: 'symbol', source: 'names', filter: onNow(), layout: { ...lettering, 'symbol-sort-key': ['get', 'rank'] }, paint: lettered },
-      { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } }
+      { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true, 'text-optional': false }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } }
     ]
   };
 
@@ -142,7 +149,7 @@
   $('#blend').value = blend;
   $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}">${k.name}<small></small><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}></label>`).join('');
 
-  let map, names = [], byId = new Map(), chosen = null, hideTimer;
+  let map, names = [], byId = new Map(), hideTimer;
   const show = (id, op) => [id, id + '-live'].forEach(i => {
     if (!map.getLayer(i)) return;
     if (op) map.setLayoutProperty(i, 'visibility', 'visible');
@@ -204,10 +211,14 @@
   const fonts = ['600 24px "Mars Semibold"', '500 24px "Mars Medium"', 'italic 500 24px "Mars Medium Italic"'].map(f => document.fonts.load(f, 'Aaēž').catch(() => { }));
   const list = fetch(new URL('data/names.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 
-  Promise.all([list, ...fonts]).then(([data]) => {
-    names = data;
+  const landings = fetch(new URL('data/landings.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { console.warn('No landing sites:', e.message); return []; });
+
+  Promise.all([list, landings, ...fonts]).then(([data, sites]) => {
+    names = [...sites, ...data];
     for (const n of names) {
       n.key = plain(n.name); byId.set(n.id, n);
+      n.aside = n.kind === 'crater' && sites.some(s => dist({ lat: s.lat, lng: s.lon }, { lat: n.lat, lng: n.lon }) < n.km / 2);
+      if (n.kind === 'landing') { n.from = 0; n.rank = -1e5 + (n.ok ? 0 : 1e4); n.also = plain(n.also); continue; }
       // First zoom at which a name may appear: when the feature is wide enough on screen to deserve one.
       const need = { region: 30, crater: 16, valley: 40, mountain: 26, albedo: 40, other: 40 }[n.kind];
       n.from = clamp(+Math.log2(need * FULL / (n.km || (n.kind === 'albedo' ? 900 : 60))).toFixed(2), 0, 8);
@@ -217,6 +228,14 @@
     KINDS.forEach(k => { $(`#kind-${k.id}`).previousElementSibling.textContent = names.filter(n => n.kind === k.id).length.toLocaleString('en'); });
     start();
   }).catch(e => { console.error(e); fail('The map data did not load. Check the connection and reload.'); });
+
+  // Solid pin: it landed and worked. Hollow pin: it was lost.
+  function pin(ok) {
+    const g = Object.assign(document.createElement('canvas'), { width: 54, height: 54 }).getContext('2d'), dot = (r, c) => { g.fillStyle = c; g.beginPath(); g.arc(27, 27, r, 0, 7); g.fill(); };
+    g.shadowColor = '#000c'; g.shadowBlur = 7; dot(18, '#0b1f17'); g.shadowBlur = 0;
+    dot(15, ok ? '#b8f7d4' : '#ffa88e'); dot(10, '#0b1f17'); if (ok) dot(6.5, '#fff');
+    return g.getImageData(0, 0, 54, 54);
+  }
 
   // Perspective makes the visible disc smaller than the sphere's own radius r: seen from distance d above the surface.
   const eye = () => innerHeight * 1.5, disc = r => eye() * Math.tan(Math.asin(r / (eye() + r)));
@@ -236,7 +255,8 @@
     window.mars = map;
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
-      map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank } })) });
+      for (const ok of [true, false]) map.addImage(ok ? 'landed' : 'lost', pin(ok), { pixelRatio: 3 });
+      map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
       paintLayers();
       if (saved.relief) setRelief(true);
       if (!fromHash() && !v) keep({});
@@ -313,15 +333,18 @@
     chosen = n; card.hidden = !n;
     const ring = n ? outline(n) : [];
     map.getSource('mark')?.setData({ type: 'FeatureCollection', features: ring.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : [] });
-    if (map.getLayer('chosen')) map.setFilter('chosen', ['==', ['get', 'id'], n ? n.id : '']);
+    if (map.getLayer('chosen')) { map.setFilter('chosen', ['==', ['get', 'id'], n ? n.id : '']); map.setFilter('names', onNow()); }
     try { history.replaceState(null, '', n ? '#' + n.id : location.pathname + location.search); } catch { }
     if (!n) return;
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
+    const facts = n.kind === 'landing'
+      ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
+      : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <p class="type">${esc(TYPES[n.type] || n.type)}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}</p>
-      <dl>${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div></dl>
-      <footer><button type="button" class="go">Zoom to</button><a href="https://planetarynames.wr.usgs.gov/Feature/${esc(n.ref)}" target="_blank" rel="noopener">IAU record</a></footer>`;
+      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}</p>
+      <dl>${facts}</dl>
+      <footer><button type="button" class="go">Zoom to</button><a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
     card.querySelector('.go').onclick = () => visit(n);
     height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
@@ -329,7 +352,7 @@
   }
   function visit(n) {
     const px = Math.min(innerWidth, innerHeight) * .42, lat = clamp(n.lat, -84, 84);
-    const zoom = clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || 900)), 1.6, 12.5);
+    const zoom = clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
     map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: innerWidth > 760 ? { left: 0, top: 0, bottom: 60, right: 0 } : { left: 0, right: 0, top: 200, bottom: 100 } });
   }
   function fromHash() { const n = byId.get(decodeURIComponent(location.hash.slice(1))); if (n) choose(n, true); return n; }
@@ -342,9 +365,9 @@
   function search() {
     const t = plain(q.value.trim());
     found = !t ? STARTERS.map(i => byId.get(i)).filter(Boolean)
-      : names.map(n => [n.key === t ? 0 : n.key.startsWith(t) ? 1 : n.key.includes(' ' + t) ? 2 : n.key.includes(t) ? 3 : 9, n]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, 40).map(r => r[1]);
+      : names.map(n => [n.key === t ? 0 : n.key.startsWith(t) ? 1 : n.key.includes(' ' + t) ? 2 : n.key.includes(t) ? 3 : n.also?.includes(t) ? 4 : 9, n]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, 40).map(r => r[1]);
     at = 0;
-    hits.innerHTML = found.length ? found.map((n, i) => `<li role="option" id="hit-${i}" data-i="${i}"><b>${esc(n.name)}</b><span>${esc(TYPES[n.type] || n.type)}${n.km ? ', ' + (n.km < 10 ? n.km : Math.round(n.km).toLocaleString('en')) + ' km' : ''}</span></li>`).join('') : `<li class="none">No feature is called “${esc(q.value.trim())}”</li>`;
+    hits.innerHTML = found.length ? found.map((n, i) => `<li role="option" id="hit-${i}" data-i="${i}"><b>${esc(n.name)}</b><span>${esc(typeOf(n))}${n.km ? ', ' + (n.km < 10 ? n.km : Math.round(n.km).toLocaleString('en')) + ' km' : ''}</span></li>`).join('') : `<li class="none">No feature is called “${esc(q.value.trim())}”</li>`;
     hits.scrollTop = 0; mark(); openHits(true);
   }
   function mark() { hits.querySelectorAll('[role=option]').forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); }); if (found.length) q.setAttribute('aria-activedescendant', 'hit-' + at); else q.removeAttribute('aria-activedescendant'); }

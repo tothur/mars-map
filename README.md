@@ -1,6 +1,6 @@
 # Mars map
 
-A full-screen map of Mars, as a globe or flat, with three layers and every IAU place name.
+A full-screen map of Mars, as a globe or flat, with three layers, every IAU place name and the spacecraft landing sites.
 
     node serve.mjs        # then open http://localhost:8080
 
@@ -26,6 +26,10 @@ It opens full screen with its own icon. After the first visit the whole globe wo
 The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the shipped MOLA heights (2.6 km).
 
 Live tiles come from `astro.arcgis.com`. If it cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
+
+## Landing sites
+
+17 spacecraft that reached the surface, in `public/data/landings.json`. Green pins landed and worked; red, hollow pins were lost or fell silent at once. Each pin marks where the spacecraft came down, not where a rover is now. Mars 2, Mars 3, Mars 6, Mars Polar Lander and Deep Space 2 were never confirmed in images, so their positions are approximate. Positions follow the ODE (Washington University), NASA GISS Mars24, NSSDC and mission publications.
 
 ## Names
 
