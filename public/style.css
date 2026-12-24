@@ -8,7 +8,7 @@
 
 @property --sun{syntax:"<angle>";inherits:true;initial-value:-40deg}
 /* --dusk is the blue of a Martian sunset: the one accent */
-:root{color-scheme:dark;--ink:#fff8f2;--soft:#e2d3c8;--dusk:#a9d4f5;--tint:28 17 13;--gap:16px;--t:max(var(--gap),env(safe-area-inset-top));--right:max(var(--gap),env(safe-area-inset-right));--b:max(var(--gap),env(safe-area-inset-bottom));--l:max(var(--gap),env(safe-area-inset-left));--r:26px;transition:--sun .5s ease-out}
+:root{color-scheme:dark;--ink:#fff8f2;--soft:#e2d3c8;--dusk:#a9d4f5;--tint:28 17 13;--gap:16px;--t:max(var(--gap),env(safe-area-inset-top));--right:max(var(--gap),env(safe-area-inset-right));--b:max(var(--gap),env(safe-area-inset-bottom));--l:max(var(--gap),env(safe-area-inset-left));--r:22px;--h:44px;transition:--sun .5s ease-out}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden;background:#07050a;color:var(--ink);overscroll-behavior:none;-webkit-text-size-adjust:100%;font:500 15px/1.4 "Mars Medium",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -29,11 +29,12 @@ button{background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-c
   background:conic-gradient(from var(--sun),#fffd,#fff3 14%,#fff1 30%,#ffd9bd88 50%,#fff1 68%,#fff3 86%,#fffd);
   -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 
-#left{position:fixed;left:var(--l);top:var(--t);width:min(360px,calc(100vw - var(--l) - var(--right)));display:grid;gap:12px;pointer-events:none}
+#left{position:fixed;left:var(--l);top:var(--t);width:min(340px,calc(100vw - var(--l) - var(--right)));display:grid;gap:8px;pointer-events:none}
 #left>*{pointer-events:auto}
 #find{display:grid;grid-template-columns:auto 1fr;align-items:center}
-h1{margin:0;padding:0 4px 0 20px;font:600 22px/1 "Mars Semibold",sans-serif;letter-spacing:-.02em}
-#q{height:52px;width:100%;padding:0 18px 0 12px;font-size:16px;background:none;border:0;outline:0;border-radius:var(--r)}
+#find{position:relative;width:min(290px,100%)}#find label{display:flex;align-items:center;height:var(--h);gap:8px;padding-left:16px}#find svg{width:18px;height:18px;color:var(--soft)}
+h1{margin:0;font:600 18px/1 "Mars Semibold",sans-serif;letter-spacing:-.02em}
+#q{height:var(--h);width:100%;padding:0 16px 0 8px;font-size:16px;background:none;border:0;outline:0;border-radius:var(--r)}
 claude-share{display:contents}
 #q{text-overflow:ellipsis}#q::placeholder{color:var(--soft);opacity:1}
 #find:focus-within::before{background:var(--dusk)}
@@ -43,8 +44,8 @@ claude-share{display:contents}
 #hits [aria-selected=true]{background:#fff2}
 #hits .none{cursor:default;color:var(--soft)}
 
-#card{padding:20px}
-#card h2{margin:2px 44px 0 0;font:600 30px/1.05 "Mars Semibold",sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+#card{padding:18px}
+#card h2{margin:2px 44px 0 0;font:600 26px/1.05 "Mars Semibold",sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
 #card .type{margin:0 44px 0 0;color:var(--dusk)}
 #card .origin{margin:12px 0 16px;color:var(--ink);max-height:7em;overflow-y:auto}
 #card dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0}
@@ -52,7 +53,8 @@ claude-share{display:contents}
 #card .graph{display:block;width:100%;height:auto;margin:2px 0;stroke:none;touch-action:pan-y;cursor:crosshair;overflow:visible}
 #card .graph text{font:500 11px "Mars Medium",sans-serif;fill:var(--soft)}#card .graph .fall{fill:#a9d4f538}#card .graph .rise{fill:none;stroke:var(--dusk);stroke-width:1.8}
 #card .graph .grid{stroke:#fff3;stroke-width:1}#card .graph .turn{stroke:#fff6;stroke-width:1;stroke-dasharray:2 3}#card .graph .at{stroke:#fff;stroke-width:1}#card .graph circle{fill:#fff}
-#card .probe{margin:2px 0 14px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+#card .edit{position:absolute;right:52px;top:14px;display:flex;gap:6px}#card .edit button{height:36px;padding:0 13px;border-radius:18px;background:#ffffff24;font-size:14px}
+#card .probe{margin:2px 0 10px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
 #card .now{color:var(--dusk);text-decoration:underline;text-underline-offset:3px}
 #card footer{display:flex;gap:10px;margin-top:18px}
 #card footer>*{flex:1;display:grid;place-items:center;min-height:44px;border-radius:22px;text-decoration:none;color:var(--ink);background:#ffffff24}
@@ -60,15 +62,15 @@ claude-share{display:contents}
 #card .x{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
-#settings{position:fixed;right:var(--right);top:var(--t);width:54px}#settings.open{width:min(340px,100vw - var(--l) - var(--right));z-index:4;background:linear-gradient(160deg,rgb(var(--tint)/.66),rgb(var(--tint)/.78))}
-#settings-open{display:flex;justify-content:center;align-items:center;width:100%;height:54px;border-radius:var(--r)}
-#settings-open b{display:none;font:600 18px/1 "Mars Semibold",sans-serif}#settings:not(.open) :is(.shut,#menu),.open .gear{display:none}
+#settings{position:fixed;right:var(--right);top:var(--t);width:var(--h)}#settings.open{width:min(330px,100vw - var(--l) - var(--right));z-index:4;background:linear-gradient(160deg,rgb(var(--tint)/.66),rgb(var(--tint)/.78))}
+#settings-open{display:flex;justify-content:center;align-items:center;width:100%;height:var(--h);border-radius:var(--r)}
+#settings-open b{display:none;font:600 17px/1 "Mars Semibold",sans-serif}#settings:not(.open) :is(.shut,#menu),.open .gear{display:none}
 #settings:not(.open) #settings-open:hover{background:#ffffff1f}
-.open #settings-open{justify-content:space-between;padding:0 16px 0 20px}.open #settings-open b{display:block}
-#menu{padding:0 12px 12px;max-height:calc(100dvh - var(--t) - var(--b) - 54px);overflow-y:auto}
-#menu h2{margin:0;padding:0 8px 8px;font:500 13px/1.4 "Mars Medium",sans-serif;color:var(--soft)}
+.open #settings-open{justify-content:space-between;padding:0 11px 0 18px}.open #settings-open b{display:block}
+#menu{padding:0 12px 12px;max-height:calc(100dvh - var(--t) - var(--b) - var(--h));overflow-y:auto}
+#menu h2{margin:0;padding:0 6px 6px;font:500 13px/1.4 "Mars Medium",sans-serif;color:var(--soft)}
 #kinds{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-#kinds label{position:relative;display:flex;gap:9px;align-items:center;min-height:44px;padding:0 12px;border-radius:16px;font-size:14px;white-space:nowrap;color:var(--soft);background:#ffffff0d;box-shadow:inset 0 0 0 1px #ffffff14;cursor:pointer;transition:background .2s,color .2s}
+#kinds label{position:relative;display:flex;gap:9px;align-items:center;min-height:38px;padding:0 12px;border-radius:14px;font-size:14px;white-space:nowrap;color:var(--soft);background:#ffffff0d;box-shadow:inset 0 0 0 1px #ffffff14;cursor:pointer;transition:background .2s,color .2s}
 #kinds label:has(:checked){color:var(--ink);background:#ffffff26;box-shadow:inset 0 0 0 1px #ffffff2e}#kinds label:hover{background:#ffffff1f}#kinds label:has(:checked):hover{background:#ffffff33}
 #kinds label:has(:focus-visible){outline:2px solid var(--dusk);outline-offset:1px}
 #kinds small{margin-left:auto;font-size:12px;color:var(--soft);opacity:.75;font-variant-numeric:tabular-nums}
@@ -76,77 +78,68 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #kinds input{appearance:none;flex:none;width:10px;height:10px;margin:0;border-radius:5px;outline:0;box-shadow:inset 0 0 0 1.5px var(--dot,var(--ink));opacity:.55;cursor:pointer;transition:background .2s,opacity .2s}
 #kinds .rover input{height:5px}#kinds input:checked{background:var(--dot,var(--ink));opacity:1}
 
-#tools{position:fixed;right:var(--right);top:max(50% - 142px,var(--t) + 302px);display:grid;padding:4px;border-radius:28px}
-#tools button{width:46px;height:46px;border-radius:50%;display:grid;place-items:center}
+#tools{position:fixed;right:var(--right);top:calc(var(--t) + var(--h) + 8px);display:grid;padding:2px;border-radius:var(--r)}
+#tools button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center}
 #tools button:hover{background:#ffffff1f}#tools button[aria-pressed=true]{background:var(--dusk);color:#0c1c29}
+@media(hover:none),(max-width:760px),(max-height:700px){#in,#out{display:none!important}}   /* fingers pinch */
+#flat{display:grid;grid-template-columns:1fr 1fr;width:100%;height:38px;padding:3px;border-radius:14px;background:#ffffff14;font-size:14px;color:var(--soft)}
+#flat span{display:grid;place-items:center;border-radius:11px}#flat[aria-pressed=false] :first-child,#flat[aria-pressed=true] :last-child{background:#ffffff30;color:var(--ink)}
 
 #foot{position:fixed;inset:auto var(--right) var(--b) var(--l);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:12px;pointer-events:none}
 #foot>*{pointer-events:auto}
-#dock{grid-column:2;padding:8px}
+#dock{grid-column:2;padding:4px}
 #layers{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-#layers button{position:relative;display:grid;grid-template-columns:52px 1fr;gap:0 12px;align-items:center;width:178px;padding:8px;border-radius:20px;text-align:left}
-#layers img{grid-row:1/3;width:52px;height:52px;border-radius:14px;box-shadow:0 0 0 1px #fff4,0 3px 10px #0006}
-#layers b{align-self:end;font:600 16px/1.2 "Mars Semibold",sans-serif}#layers small{align-self:start;font-size:13px;color:var(--soft)}
-#puck{position:absolute;inset:0 auto 0 0;width:33.333%;border-radius:20px;background:linear-gradient(#ffffff40,#ffffff1c);box-shadow:inset 0 1px 0 #fff9,inset 0 0 0 1px #fff3,0 4px 14px #0004;transition:translate .5s cubic-bezier(.3,1.35,.5,1)}
-#mix{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;height:36px;padding:0 14px 0 12px;font-size:14px}
+#layers button{position:relative;display:grid;grid-template-columns:34px 1fr;gap:0 10px;align-items:center;width:146px;padding:5px;border-radius:18px;text-align:left}
+#layers img{grid-row:1/3;width:34px;height:34px;border-radius:13px;box-shadow:0 0 0 1px #fff4}
+#layers b{align-self:end;font:600 14px/1.2 "Mars Semibold",sans-serif}#layers small{align-self:start;font-size:11.5px;line-height:1.3;white-space:nowrap;color:var(--soft)}
+#puck{position:absolute;inset:0 auto 0 0;width:33.333%;border-radius:18px;background:linear-gradient(#ffffff40,#ffffff1c);box-shadow:inset 0 1px 0 #fff9,inset 0 0 0 1px #fff3,0 4px 14px #0004;transition:translate .5s cubic-bezier(.3,1.35,.5,1)}
+#mix{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;height:40px;margin-bottom:6px;padding:0 6px;font-size:14px}
 #mix.off{opacity:.45}
 #blend{appearance:none;width:100%;height:28px;margin:0;background:none;cursor:pointer}
 #blend::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--dusk) var(--v,0%),#ffffff3d var(--v,0%))}
 #blend::-moz-range-track{height:6px;border-radius:3px;background:#ffffff3d}#blend::-moz-range-progress{height:6px;border-radius:3px;background:var(--dusk)}
 #blend::-webkit-slider-thumb{appearance:none;width:26px;height:20px;margin-top:-7px;border-radius:10px;background:linear-gradient(#fff,#eadfd8);box-shadow:0 2px 6px #0007}
 #blend::-moz-range-thumb{width:26px;height:20px;border:0;border-radius:10px;background:#fff}
-#read{justify-self:start;width:260px;padding:14px 18px;border-radius:24px;font-variant-numeric:tabular-nums}
-#ramp{height:8px;border-radius:4px;box-shadow:inset 0 0 0 1px #fff3}
-#ticks{position:relative;height:20px;margin:4px 0 8px;font-size:13px;color:var(--soft)}
-#ticks span{position:absolute;translate:-50%;white-space:nowrap}#ticks span:first-child{translate:0}#ticks span:last-child{translate:-100%}
+#read{justify-self:start;font-size:13px;font-variant-numeric:tabular-nums}
+#here{width:212px;padding:7px 14px 8px;border-radius:18px}
 #where{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}#where b{font:inherit;color:var(--dusk)}
-#scale{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:var(--soft)}
-#scale i{height:7px;border:1.5px solid var(--ink);border-top:0;border-radius:0 0 2px 2px}
-#credit{position:fixed;right:calc(var(--right) + 4px);bottom:calc(var(--b) + 2px);margin:0;max-width:calc(50vw - 330px);font-size:13px;text-align:right;color:var(--soft);text-shadow:0 1px 4px #000,0 0 10px #000}
-#status{position:fixed;inset:auto 0 190px;margin:auto;width:fit-content;max-width:88vw;padding:9px 18px;border-radius:20px;background:#1c110dd9;text-align:center}
+#legend{display:flex;align-items:center;gap:7px;font-size:11px;line-height:1.3;color:var(--soft)}
+#ramp{position:relative;flex:1;height:5px;border-radius:3px}#ramp i{position:absolute;left:28%;top:-3px;width:3px;height:11px;margin-left:-1.500px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px #0009}
+#scale{display:flex;align-items:center;gap:8px;margin:0 0 6px 14px;font-size:12px;line-height:1;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none}
+#scale i{height:6px;border:1.5px solid var(--ink);border-top:0;filter:drop-shadow(0 1px 1px #000c)}
+#menu .credit{margin:10px 6px 0;font-size:11px;line-height:1.35;color:var(--soft);opacity:.8}
+#credit{position:fixed;right:calc(var(--right) + 4px);bottom:calc(var(--b) + 2px);margin:0;max-width:calc(50vw - 260px);font-size:12px;text-align:right;color:var(--soft);text-shadow:0 1px 4px #000,0 0 10px #000}
+#status{position:fixed;inset:auto 0 130px;margin:auto;width:fit-content;max-width:88vw;padding:9px 18px;border-radius:20px;background:#1c110dd9;text-align:center}
 #status:empty{display:none}
 
-@media(max-width:1180px){#foot{grid-template-columns:1fr}#dock{grid-column:1;justify-self:center}#credit{display:none}}
-/* Tighter card and layer buttons for phones, and for both screens of a folding phone. */
+@media(max-width:1180px){#credit{display:none}}
+@media(max-width:940px){#foot{grid-template-columns:auto minmax(0,1fr)}#dock{justify-self:end}}
+/* Phones, and both screens of a folding phone: search folds away to its name, the layers to one slim row, the card gets tighter. */
 @media(max-width:760px),(max-height:700px){
-  #card{padding:16px}#card h2{font-size:23px}#card .origin{margin:6px 0 10px;max-height:4.3em}#card dl{gap:8px 14px}#card dd{font-size:15px}#card footer{margin-top:14px}
+  #find:not(:focus-within):has(#q:placeholder-shown){width:fit-content}#find:not(:focus-within):has(#q:placeholder-shown) label{padding-right:14px}
+  #find:not(:focus-within) #q:placeholder-shown{position:absolute;inset:0;padding:0;opacity:0;cursor:pointer}
+  #layers button{width:auto;grid-template-columns:26px auto;justify-content:start;gap:0 8px;padding:5px 12px 5px 5px}#layers img{width:26px;height:26px;border-radius:13px}#layers small{display:none}#layers b{grid-row:1/3;align-self:center;font-size:13px}
+  #card{padding:14px 16px}#card h2{font-size:22px}#card .origin{margin:6px 0 10px;max-height:4.3em}#card dl{gap:8px 14px}#card dd{font-size:15px}#card footer{margin-top:12px}#card footer>*{min-height:40px}
   #card dd br{display:none}#card dd i{display:inline}
   #card .graph~dl{grid-template-columns:repeat(4,auto);gap:0 10px}#card .graph~dl dd{font-size:14px;white-space:nowrap}#card .graph~.probe{margin-bottom:8px}
 }
-@media(max-width:600px),(max-width:1000px) and (max-height:700px){
-  #layers button{width:auto;grid-template-columns:40px 1fr;gap:0 8px;padding:6px}#layers img{width:40px;height:40px;border-radius:11px}#layers small{display:none}#layers b{grid-row:1/3;align-self:center;font-size:14px}
-}
+/* Upright phones: everything in reach at the bottom, readout and tools above the layers. */
 @media(max-width:600px){
-  :root{--gap:10px;--wide:calc(100vw - var(--l) - var(--right))}
-  #left,#find{width:calc(var(--wide) - 64px)}#left #card{width:var(--wide)}#find:focus-within{width:var(--wide);z-index:2}
-  #left{z-index:3}h1{padding-left:16px;font-size:19px}#q{padding-inline:8px 10px}
-  #dock{width:100%;padding:6px}
-  #read{width:auto;padding:10px 14px;border-radius:20px}#ramp,#ticks{width:220px}#ticks{margin-bottom:4px}
-  #status{bottom:210px}
+  :root{--gap:10px}
+  #left{width:calc(100vw - var(--l) - var(--right));z-index:3}#find:focus-within{width:100%;z-index:5}
+  #foot{grid-template-columns:1fr;gap:8px}#dock{grid-column:1;justify-self:start}
+  #tools{top:auto;bottom:calc(var(--b) + 52px)}
 }
-@media(max-width:350px){#kinds small{display:none}}
-@media(max-width:400px){#layers button{grid-template-columns:32px 1fr;gap:0 7px}#layers img{width:32px;height:32px;border-radius:9px}}
-@media(max-width:760px),(max-height:700px){#tools{top:auto;bottom:calc(var(--b) + 130px);translate:0}}
-/* A short phone, such as iPhone Duo folded: an open card takes the place of the other controls, so the feature itself stays in view. */
-@media(max-width:600px) and (max-height:700px){
-  #tools{bottom:calc(var(--b) + 112px)}
-  :root:has(#card:not([hidden])) :is(#tools,#read,#mix){display:none}
-  #card h2{font-size:21px}#card footer{margin-top:12px}
-}
-/* iPhone Duo open on its side: a two-page spread. Search, card and readout on the left page, controls on the right, nothing on the fold. */
-@media(min-width:761px) and (max-width:1000px) and (min-height:481px) and (max-height:700px){
-  #foot{grid-template-columns:auto minmax(0,1fr)}#dock{grid-column:2;justify-self:end;width:360px;padding:6px}#layers button{grid-template-columns:32px 1fr;gap:0 7px}#layers img{width:32px;height:32px;border-radius:9px}
-  #tools{bottom:calc(var(--b) + 112px)}
-  #left #card{max-height:calc(100dvh - var(--t) - var(--b) - 190px);overflow-y:auto}
-}
-/* A phone on its side: view controls in a row beside Settings, readout and layers side by side. */
-@media(max-height:480px){
-  :root{--gap:10px;--page:min(360px,calc(100vw - 358px - var(--l) - var(--right)))}
-  #tools{top:var(--t);bottom:auto;right:calc(var(--right) + 64px);display:flex;padding:3px}
-  #left,#find,#left #card{width:var(--page)}#left{z-index:3}#find:focus-within{width:min(360px,calc(100vw - var(--l) - var(--right)))}
-  #left #card{max-height:calc(100dvh - var(--t) - var(--b) - 62px);overflow-y:auto}
-  #foot{grid-template-columns:auto minmax(0,1fr)}#dock{grid-column:2;justify-self:end;width:min(100%,430px)}#legend{display:none}#read{width:auto}
-  :root:has(#card:not([hidden])) #read{display:none}:root:has(#card:not([hidden])) #foot{left:calc(var(--l) + var(--page) + 10px)}
+@media(max-width:350px){#kinds small{display:none}#layers button{padding-right:8px;gap:0 5px}}
+/* A short upright phone, such as iPhone Duo folded: an open card takes the place of the other controls, so the feature itself stays in view. */
+@media(max-width:600px) and (max-height:700px){.carded :is(#tools,#read){display:none}}
+/* iPhone Duo open: a two-page spread, with search, card and readout on the left page and nothing on the fold. */
+@media(min-width:761px) and (max-width:1000px) and (min-height:481px) and (max-height:700px){#left #card{max-height:calc(100dvh - var(--t) - var(--b) - 130px);overflow-y:auto}}
+/* A phone on its side */
+@media(min-width:601px) and (max-height:480px){
+  :root{--gap:10px}
+  #left{width:min(320px,46vw);z-index:3}#left #card{max-height:calc(100dvh - var(--t) - var(--b) - 52px);overflow-y:auto}
+  .carded #read{display:none}
 }
 @media(prefers-reduced-transparency:reduce){.glass{background:#1c110df2;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important}}

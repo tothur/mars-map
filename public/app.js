@@ -182,7 +182,6 @@
   const dock = $('#layers');
   dock.insertAdjacentHTML('beforeend', LAYERS.map(l => `<button type="button" role="radio" id="layer-${l.id}" data-id="${l.id}" title="Press ${l.key}"><img src="thumbs/${l.id}.webp" alt=""><b>${l.name}</b><small>${l.note}</small></button>`).join(''));
   $('#ramp').style.background = `linear-gradient(90deg,${RAMP.map(([m, c]) => `${c} ${((m + 8200) / 295).toFixed(1)}%`)})`;
-  $('#ticks').innerHTML = [[-8200, '−8 km'], [0, '0'], [8000, '8'], [21300, '21 km']].map(([m, t]) => `<span style="left:${(m + 8200) / 295}%">${t}</span>`).join('');
   $('#blend').value = blend;
   $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}" class="${k.id}"${k.dot ? ` style="--dot:${k.dot}"` : ''}><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}>${k.name}<small></small></label>`).join('');
 
@@ -219,7 +218,7 @@
     const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
     $('#layer-color small').textContent = color ? color.tint.note : LAYERS.find(l => l.id === 'color').note;
     $('#layer-ctx b').textContent = on ? 'HiRISE' : l.name; $('#layer-ctx small').textContent = on ? on.note : l.note;
-    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + (on || color).credit : '') + '. Names: IAU / USGS';
+    for (const p of document.querySelectorAll('.credit')) p.textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + (on || color).credit : '') + '. Names: IAU / USGS';
   }
   function pick(id, focus) { layer = id; keep({ layer }); paintLayers(); if (focus) $('#layer-' + id).focus(); }
   dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
@@ -237,6 +236,8 @@
   const panel = $('#settings'), opener = $('#settings-open'), menuOpen = () => panel.classList.contains('open');
   const openMenu = on => { panel.classList.toggle('open', on); opener.setAttribute('aria-expanded', on); };
   opener.addEventListener('click', () => openMenu(!menuOpen()));
+  // On small screens an open card takes the place of other controls. A class, since Safari now and then misses the same rule with :has()
+  new MutationObserver(() => document.documentElement.classList.toggle('carded', !$('#card').hidden)).observe($('#card'), { attributes: true, attributeFilter: ['hidden'] });
   panel.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen()) { e.stopPropagation(); openMenu(false); opener.focus(); } });
 
   // ---- Stars
@@ -417,18 +418,18 @@
     const t = ++turn;
     $('#pos').textContent = place(p.lng, p.lat);
     if (!settled) return;
-    try { const h = await height(p.lng, p.lat, map.getZoom() + 1); if (t === turn) $('#ele').textContent = metres(h); } catch { if (t === turn) $('#ele').textContent = ''; }
+    try { const h = await height(p.lng, p.lat, map.getZoom() + 1); if (t === turn) { $('#ele').textContent = metres(h); $('#ramp i').style.left = clamp((h + 8200) / 295, 0, 100) + '%'; } } catch { if (t === turn) $('#ele').textContent = ''; }
   }
   function dist(a, b) { const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); }
   function drawScale() {
     // Worked out, not measured with unproject(): in relief that reads back from the graphics chip, twice a frame, and stalls it.
     const per = FULL * Math.cos(map.getCenter().lat * rad) / 2 ** map.getZoom();
     if (!(per > 0)) return;
-    const most = per * 130, e = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].find(k => k * e <= most) * e;
+    const most = per * 90, e = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].find(k => k * e <= most) * e;
     $('#scale i').style.width = n / per + 'px';
     $('#scale span').textContent = n >= 1 ? `${n.toLocaleString('en')} km` : `${Math.round(n * 1000)} m`;
   }
-  const compass = () => { $('#north svg').style.rotate = -map.getBearing() + 'deg'; };
+  const compass = () => { $('#north svg').style.rotate = -map.getBearing() + 'deg'; $('#north').hidden = Math.abs(map.getBearing()) < .5 && map.getPitch() < .5; };
 
   // ---- Tools
   $('#in').onclick = () => map?.zoomIn(); $('#out').onclick = () => map?.zoomOut();
@@ -583,15 +584,17 @@
   function drawn() {
     const line = course(), km = line.at(-1)?.[2] || 0, t = ++sum, one = (type, coordinates) => ({ type: 'Feature', properties: {}, geometry: { type, coordinates } }), all = features => ({ type: 'FeatureCollection', features });
     map.getSource('measure').setData(all([...(line.length > 1 ? [one('LineString', line.map(([x, y]) => [x, y]))] : []), ...legs.map(p => one('Point', [p.lng, p.lat]))]));
+    // Hidden outright when empty: the source is emptied in a worker, and now and then the last redraw came before it was done
+    for (const l of ['measure-edge', 'measure', 'measure-ends', 'spot']) map.setLayoutProperty(l, 'visibility', legs.length ? 'visible' : 'none');
     map.getSource('spot').setData(all([]));
     if (!measuring) return;
     const ready = km > 0;
     card.hidden = false;
     card.innerHTML = `<button class="x" type="button" aria-label="Stop measuring"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <p class="type">Measure</p><h2>${ready ? far(km) : legs.length ? 'Tap the end' : 'Tap the start'}</h2>
-      ${ready ? '<svg class="graph" viewBox="0 0 320 120" role="img" aria-label="Heights along the line"></svg><p class="probe">Reading heights…</p><dl></dl>' : `<p class="origin">${legs.length ? 'More taps after that continue the line.' : 'Then tap where the line should end.'}</p>`}
-      <footer><button type="button" class="undo">Undo</button><button type="button" class="clear">Start over</button></footer>`;
-    card.querySelector('footer').hidden = !legs.length;
+      ${ready ? '<svg class="graph" viewBox="0 0 320 106" role="img" aria-label="Heights along the line"></svg><p class="probe">Reading heights…</p><dl></dl>' : `<p class="origin">${legs.length ? 'More taps after that continue the line.' : 'Then tap where the line should end.'}</p>`}
+      <div class="edit"><button type="button" class="undo">Undo</button><button type="button" class="clear">Clear</button></div>`;
+    card.querySelector('.edit').hidden = !legs.length;
     card.querySelector('.x').onclick = () => measure(false);
     card.querySelector('.undo').onclick = () => { legs.pop(); drawn(); };
     card.querySelector('.clear').onclick = () => { legs.length = 0; drawn(); };
@@ -600,7 +603,7 @@
     heights(line, km / STEPS).then(([h, grid]) => { if (t === sum && measuring) graph(line, km, h, grid); }).catch(e => { console.warn('No profile:', e.message); if (t === sum) probe.textContent = 'Heights are not available.'; });
   }
   function graph(line, km, h, grid) {
-    const svg = card.querySelector('.graph'), probe = card.querySelector('.probe'), top = 8, foot = 98, left = 46, wide = 320 - left - 2;
+    const svg = card.querySelector('.graph'), probe = card.querySelector('.probe'), top = 6, foot = 86, left = 46, wide = 320 - left - 2;
     const high = h.reduce((b, v, i) => v > h[b] ? i : b, 0), low = h.reduce((b, v, i) => v < h[b] ? i : b, 0), room = Math.max(h[high] - h[low], 20) * .06, a = h[low] - room, b = h[high] + room;
     const X = i => left + line[i][2] / km * wide, Y = v => foot - (v - a) / (b - a) * (foot - top);
     const e = 10 ** Math.floor(Math.log10((b - a) / 2)), step = [5, 2, 1].map(k => k * e).find(s => (b - a) / s >= 2) || e, marks = [];
@@ -609,8 +612,8 @@
     let gone = 0; const turns = legs.slice(1, -1).map((p, i) => left + (gone += dist(legs[i], p)) / km * wide);
     svg.innerHTML = marks.map(v => `<path class="grid" d="M${left} ${Y(v).toFixed(1)}H318"/><text x="${left - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${say(v)}</text>`).join('')
       + turns.map(x => `<path class="turn" d="M${x.toFixed(1)} ${top}V${foot}"/>`).join('')
-      + `<path class="fall" d="M${left} ${foot}L${shape}L318 ${foot}Z"/><path class="rise" d="M${shape}"/><text x="${left}" y="115">0</text><text x="318" y="115" text-anchor="end">${far(km)}</text><g class="now-at" visibility="hidden"><path class="at" d="M0 ${top}V${foot}"/><circle r="3.500"/></g>`;
-    const taller = (foot - top) / ((b - a) / 1000) / (wide / km), rest = `Heights in metres, every ${far(Math.max(grid, km / STEPS))}${taller >= 1.5 ? `, drawn ${taller < 10 ? taller.toFixed(1) : Math.round(taller).toLocaleString('en')} times too tall` : ''}.`;
+      + `<path class="fall" d="M${left} ${foot}L${shape}L318 ${foot}Z"/><path class="rise" d="M${shape}"/><text x="${left}" y="102">0</text><text x="318" y="102" text-anchor="end">${far(km)}</text><g class="now-at" visibility="hidden"><path class="at" d="M0 ${top}V${foot}"/><circle r="3.500"/></g>`;
+    const taller = (foot - top) / ((b - a) / 1000) / (wide / km), rest = `In metres, every ${far(Math.max(grid, km / STEPS))}${taller >= 1.5 ? `, ${taller < 10 ? taller.toFixed(1) : Math.round(taller).toLocaleString('en')}× too tall` : ''}`;
     probe.textContent = rest;
     card.querySelector('dl').innerHTML = [['Start', h[0]], ['End', h[h.length - 1]], ['Highest', h[high]], ['Lowest', h[low]]].map(([k, v]) => `<div><dt>${k}</dt><dd>${metres(v)}</dd></div>`).join('');
     const at = svg.querySelector('.now-at'), spot = map.getSource('spot');

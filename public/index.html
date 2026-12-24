@@ -14,7 +14,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <canvas id="stars" aria-hidden="true"></canvas>
@@ -24,7 +24,7 @@
 
 <div id="left">
   <form id="find" class="glass" role="search">
-    <label for="q"><h1>Mars</h1></label>
+    <label for="q"><h1>Mars</h1><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/></svg></label>
     <input id="q" type="search" placeholder="Search names" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
     <ul id="hits" role="listbox" aria-label="Matching names" hidden></ul>
   </form>
@@ -33,7 +33,14 @@
 
 <section id="settings" class="glass" aria-label="Settings">
   <button id="settings-open" type="button" aria-expanded="false" aria-controls="menu" aria-label="Settings"><b>Settings</b><svg viewBox="0 0 24 24"><path class="gear" d="M10.5 5.5L10.6 2.8L13.4 2.8L13.5 5.5L15.6 6.3L17.5 4.5L19.5 6.5L17.7 8.4L18.5 10.5L21.2 10.6L21.2 13.4L18.5 13.5L17.7 15.6L19.5 17.5L17.5 19.5L15.6 17.7L13.5 18.5L13.4 21.2L10.6 21.2L10.5 18.5L8.4 17.7L6.5 19.5L4.5 17.5L6.3 15.6L5.5 13.5L2.8 13.4L2.8 10.6L5.5 10.5L6.3 8.4L4.5 6.5L6.5 4.5L8.4 6.3z"/><circle class="gear" cx="12" cy="12" r="2.800"/><path class="shut" d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <div id="menu"><h2 id="kinds-title">Names on the map</h2><div id="kinds" role="group" aria-labelledby="kinds-title"></div></div>
+  <div id="menu">
+    <h2>Map</h2>
+    <button id="flat" type="button" aria-pressed="false" aria-label="Flat map"><span>Globe</span><span>Flat map</span></button>
+    <label id="mix" for="blend"><span>CTX blend</span><input id="blend" type="range" min="0" max="100" value="0"></label>
+    <h2 id="kinds-title">Names</h2>
+    <div id="kinds" role="group" aria-labelledby="kinds-title"></div>
+    <p class="credit"></p>
+  </div>
 </section>
 
 <div id="tools" class="glass" role="group" aria-label="View controls">
@@ -41,32 +48,29 @@
   <button id="out" type="button" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button id="north" type="button" aria-label="Face north and level the view"><svg viewBox="0 0 24 24"><path d="M12 3l4.5 9h-9z" fill="currentColor"/><path d="M7.500 12h9L12 21z"/></svg></button>
   <button id="relief" type="button" aria-pressed="false" aria-label="3D terrain"><svg viewBox="0 0 24 24"><path d="M2.500 18.500L9 7l4.200 7 2.300-3.500 6 8z"/></svg></button>
-  <button id="flat" type="button" aria-pressed="false" aria-label="Flat map"><svg viewBox="0 0 24 24"><path d="M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500zM9 4v13.500M15 6.500V20"/></svg></button>
   <button id="measure" type="button" aria-pressed="false" aria-label="Measure distance and heights"><svg viewBox="0 0 24 24"><path d="M3 16.500L16.500 3 21 7.500 7.500 21zM7 12.500l2 2M10 9.500l3 3M13 6.500l2 2"/></svg></button>
   <claude-share hidden><button type="button" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.500l4 4M6 11.500v8h12v-8"/></svg></button></claude-share>
 </div>
 
 <div id="foot">
-  <div id="read" class="glass">
-    <div id="legend">
-      <div id="ramp"></div>
-      <div id="ticks"></div>
-    </div>
-    <div id="where"><span id="pos">Move over the map</span><b id="ele"></b></div>
+  <div id="read">
     <div id="scale"><i></i><span></span></div>
+    <div id="here" class="glass">
+      <div id="where"><span id="pos">Move over the map</span><b id="ele"></b></div>
+      <div id="legend"><span>−8</span><div id="ramp"><i></i></div><span>21 km</span></div>
+    </div>
   </div>
   <div id="dock" class="glass">
     <div id="layers" role="radiogroup" aria-label="Map layer"><span id="puck" aria-hidden="true"></span></div>
-    <label id="mix" for="blend"><span>CTX blend</span><input id="blend" type="range" min="0" max="100" value="0"></label>
   </div>
 </div>
-<p id="credit"></p>
+<p id="credit" class="credit"></p>
 <p id="status" role="status">Loading Mars</p>
 <svg id="lenses" width="0" height="0" aria-hidden="true"></svg>
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="sources.js"></script>
 <script src="glass.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
