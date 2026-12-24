@@ -8,7 +8,7 @@ There is no build step and nothing to install. `public/` is the whole site: put 
 
 ## Install it as an app
 
-Serve it over HTTPS (or use `localhost`), then:
+Open https://tothur.github.io/mars-map/ (deployed from `main` by `.github/workflows/pages.yml`), or serve it yourself over HTTPS or `localhost`, then:
 
 - iPhone and iPad: Safari, Share, Add to Home Screen
 - Android and desktop Chrome or Edge: Install app in the menu
