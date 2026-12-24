@@ -122,7 +122,7 @@ async function small(r) {
   g.drawImage(b, 0, 0); b.close();
   return g.getImageData(0, 0, C, C).data;
 }
-let mask;
+const masks = new Map();
 const readMask = url => fetch(url).then(async r => {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const b = await createImageBitmap(await r.blob()), g = new OffscreenCanvas(b.width, b.height).getContext('2d');
@@ -154,7 +154,7 @@ async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
   for (const { url, gain, offset, masked, bounds: [w, s, e, t] } of mosaics) {
     if (!gaps || east <= w || west >= e || top <= s || foot >= t) continue;
     let src, soft;
-    try { if (masked) soft = await (mask ||= readMask(m.url).catch(e => { mask = null; throw e; })); src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
+    try { if (masked) { if (!masks.has(m.url)) masks.set(m.url, readMask(m.url).catch(e => { masks.delete(m.url); throw e; })); soft = await masks.get(m.url); } src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
     if (!live.has(id)) return null;
     for (let r = 0; r < C; r++) {
       const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / C) - first], b = src[Math.floor((v + 1) / C) - first];

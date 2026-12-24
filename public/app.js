@@ -14,19 +14,19 @@
   ];
   const TYPES = { Terra: 'Highland region', Planitia: 'Plain', Planum: 'Plateau', Vastitas: 'Lowland region', Palus: 'Small plain', Chaos: 'Chaos terrain', Crater: 'Crater', Vallis: 'Valley', Chasma: 'Canyon', Fossa: 'Trough', Labyrinthus: 'Valley network', Mons: 'Mountain', Tholus: 'Domed mountain', Patera: 'Volcanic crater', Albedo: 'Albedo area', Catena: 'Crater chain', Cavus: 'Hollow', Collis: 'Hills', Dorsum: 'Ridge', Fluctus: 'Flow terrain', Labes: 'Landslide', Lingula: 'Plateau lobe', Macula: 'Dark spot', Mensa: 'Mesa', Rupes: 'Scarp', Scopulus: 'Irregular scarp', Serpens: 'Sinuous ridge', Sulcus: 'Furrows', Unda: 'Dunes' };
   const typeOf = n => n.agency ? `${n.type}, ${n.agency}` : TYPES[n.type] || n.type;
-  const CLOSE = window.CLOSEUP, { mask } = CLOSE || {};
-  let real;                                                        // the mask's pixels, once loaded: green where there is HiRISE, blue where it has color
-  const near = (lng, lat, channel = 1) => {
+  const SITES = window.CLOSEUPS || [];                            // places with HiRISE
+  const near = (lng, lat, channel = 1) => SITES.find(({ mask, real }) => {   // the one under a point
     if (!real) return false;
     const x = Math.floor((lng + 180) / 360 * mask.cells) - mask.x, y = Math.floor((90 - lat) / 360 * mask.cells) - mask.y;
     return x >= 0 && y >= 0 && x < real.width && y < real.height && real.data[(y * real.width + x) * 4 + channel] > 0;
-  };
-  const tinted = (lng, lat) => !!CLOSE?.tint && near(lng, lat, 2);
-  const covered = mask && fetch(new URL(mask.url, document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(createImageBitmap).then(b => {
+  });
+  const tinted = (lng, lat) => near(lng, lat, 2);
+  // real: the mask's pixels, green where there is HiRISE, blue where it has color
+  const covered = Promise.all(SITES.map(site => fetch(new URL(site.mask.url, document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(createImageBitmap).then(b => {
     const g = Object.assign(document.createElement('canvas'), { width: b.width, height: b.height }).getContext('2d');
-    g.drawImage(b, 0, 0); real = g.getImageData(0, 0, b.width, b.height);
-  }).catch(e => console.warn('No HiRISE:', e.message));
-  const DEEP = 14, DEEPER = 18.5;                                 // closest zoom, and closest where there is HiRISE
+    g.drawImage(b, 0, 0); site.real = g.getImageData(0, 0, b.width, b.height);
+  }).catch(e => console.warn('No HiRISE:', e.message))));
+  const DEEP = 14;                                                // closest zoom, except where there is HiRISE
   const STARTERS = ['perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
 
   // ---- What this viewer had open last time
@@ -76,7 +76,7 @@
     const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
     jobs.set(id, [yes, no, hirise]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
-    if (hirise) return geo.postMessage({ id, z, x, y, close: { ...CLOSE, tint: layerId === 'hirise-color' && CLOSE.tint } });
+    if (hirise) { const { mosaics, mask, tint } = OVERLAYS.get(layerId + '-live'); return geo.postMessage({ id, z, x, y, close: { mosaics, mask, tint: layerId.startsWith('hirise-color') && tint } }); }
     const { url: base, heights } = LAYERS.find(l => l.id === layerId).live;
     geo.postMessage({ id, z, x, y, base, heights });
   }));
@@ -134,24 +134,25 @@
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
   const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
-  const OVER = { ...(CLOSE && { ctx: 'hirise-live' }), ...(CLOSE?.tint && { color: 'hirise-color-live' }) }, isOver = i => Object.values(OVER).includes(i);
-  const parts = id => [id, id + '-live', ...(OVER[id] ? [OVER[id]] : [])];
+  const over = { ctx: SITES.map(s => [`hirise-${s.id}-live`, s]), color: SITES.filter(s => s.tint).map(s => [`hirise-color-${s.id}-live`, s]) };
+  const OVERLAYS = new Map([...over.ctx, ...over.color]);
+  const parts = id => [id, id + '-live', ...(over[id] || []).map(([i]) => i)];
   const style = {
     version: 8,
     projection: { type: saved.flat ? 'mercator' : 'globe' },
     sources: {
       ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: l.shipped }])),
       ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
-      ...Object.fromEntries(Object.entries(OVER).map(([l, i]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: CLOSE.from, maxzoom: CLOSE.depth + 1, bounds: l === 'color' ? CLOSE.tint.bounds : CLOSE.bounds }])),
+      ...Object.fromEntries([...OVERLAYS].map(([i, s]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: s.from, maxzoom: s.depth + 1, bounds: i.startsWith('hirise-color') ? s.tint.bounds : s.bounds }])),
       dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
       names: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       mark: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
-      ...rasters.flatMap(id => parts(id).filter(s => s === id || (isOver(s) || LAYERS.find(l => l.id === id).live)).map(s => ({
-        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: isOver(s) ? CLOSE.from : LAYERS.find(l => l.id === id).shipped - .5 }), layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': s === 'hirise-color-live' ? .1 : id === 'color' ? .3 : 0 }
+      ...rasters.flatMap(id => parts(id).filter(s => s === id || (OVERLAYS.has(s) || LAYERS.find(l => l.id === id).live)).map(s => ({
+        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: OVERLAYS.has(s) ? OVERLAYS.get(s).from : LAYERS.find(l => l.id === id).shipped - .5 }), layout: { visibility: 'none' },
+        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': s.startsWith('hirise-color') ? .1 : id === 'color' ? .3 : 0 }
       }))),
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
       { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
@@ -172,7 +173,7 @@
   const show = (id, op) => parts(id).forEach(i => {
     if (!map.getLayer(i)) return;
     if (op) map.setLayoutProperty(i, 'visibility', 'visible');
-    map.setPaintProperty(i, 'raster-opacity', isOver(i) && op ? by(CLOSE.from, 0, CLOSE.from + .7, op) : op);
+    map.setPaintProperty(i, 'raster-opacity', OVERLAYS.has(i) && op ? by(OVERLAYS.get(i).from, 0, OVERLAYS.get(i).from + .7, op) : op);
   });
   function paintLayers() {
     const base = layer === 'ctx';
@@ -196,12 +197,12 @@
   // Says when the CTX or Color view has turned into HiRISE.
   let sharp = null;
   function closeNote() {
-    const { lng, lat } = map?.getCenter() || {}, close = !!map && !!CLOSE && map.getZoom() > CLOSE.from + .5, on = close && near(lng, lat), color = close && tinted(lng, lat);
-    if (on + 2 * color === sharp) return; sharp = on + 2 * color;
+    const { lng, lat } = map?.getCenter() || {}, seen = s => s && map.getZoom() > s.from + .5 ? s : null, on = map && seen(near(lng, lat)), color = map && seen(tinted(lng, lat));
+    const now = `${on?.id} ${color?.id}`; if (now === sharp) return; sharp = now;
     const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
-    $('#layer-color small').textContent = color ? CLOSE.tint.note : LAYERS.find(l => l.id === 'color').note;
-    $('#layer-ctx b').textContent = on ? 'HiRISE' : l.name; $('#layer-ctx small').textContent = on ? CLOSE.note : l.note;
-    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + CLOSE.credit : '') + '. Names: IAU / USGS';
+    $('#layer-color small').textContent = color ? color.tint.note : LAYERS.find(l => l.id === 'color').note;
+    $('#layer-ctx b').textContent = on ? 'HiRISE' : l.name; $('#layer-ctx small').textContent = on ? on.note : l.note;
+    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + (on || color).credit : '') + '. Names: IAU / USGS';
   }
   function pick(id, focus) { layer = id; keep({ layer }); paintLayers(); if (focus) $('#layer-' + id).focus(); }
   dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
@@ -298,7 +299,7 @@
     const v = saved.view;
     try {
       map = new maplibregl.Map({
-        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: CLOSE ? DEEPER : DEEP, fadeDuration: quiet ? 0 : 250,
+        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250,
         center: v ? v.c : [-88, 4], zoom: v && !v.w ? v.z : fit, bearing: v ? v.b : 0, pitch: v ? v.p : 0, canvasContextAttributes: { antialias: true }
       });
     } catch (e) { console.error(e); return fail('This map needs WebGL 2, which this browser has turned off.'); }
@@ -314,8 +315,8 @@
       map.once('idle', () => { fail(''); root.dataset.ready = ''; });
     });
     map.on('render', orb);
-    map.on('move', () => { drawScale(); compass(); closeNote(); if (map.getMaxZoom() < DEEPER && near(map.getCenter().lng, map.getCenter().lat)) map.setMaxZoom(DEEPER); });
-    const limit = () => { const c = map.getCenter(); if (map.getMaxZoom() > DEEP && map.getZoom() <= DEEP && !near(c.lng, c.lat)) map.setMaxZoom(DEEP); };
+    map.on('move', () => { drawScale(); compass(); closeNote(); const { lng, lat } = map.getCenter(), s = near(lng, lat); if (s && map.getMaxZoom() < s.closest) map.setMaxZoom(s.closest); });
+    const limit = () => { const { lng, lat } = map.getCenter(), most = near(lng, lat)?.closest || DEEP; if (map.getMaxZoom() > most && map.getZoom() <= most) map.setMaxZoom(most); };
     map.on('moveend', limit); limit();
     map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole(), n: chosen?.id } }); if (!pointer) readout(map.getCenter()); });
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
@@ -408,7 +409,7 @@
   function visit(n, close) {
     const pad = room(); led = true;
     const px = Math.min(innerWidth * .42, innerHeight * .42, (innerHeight - pad.top - pad.bottom) * .9), lat = clamp(n.lat, -84, 84);
-    if (close) map.setMaxZoom(DEEPER);
+    if (close) map.setMaxZoom(near(n.lon, n.lat).closest);
     const zoom = close || clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
     map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: pad });
   }
