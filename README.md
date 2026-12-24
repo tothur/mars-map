@@ -15,6 +15,10 @@ Open https://tothur.github.io/mars-map/ (deployed from `main` by `.github/workfl
 
 It opens full screen with its own icon. After the first visit the whole globe works offline at overview zoom; closer views work offline where you have already looked. Live CTX and Color close-ups need a connection.
 
+## iPhone Duo
+
+The layout follows the space it gets, so it fits both screens and Split View. Folded, an open card replaces the other controls so the place stays in view. Open on its side it is a spread: search, card and readout on the left page, controls on the right, none on the fold. Safari reports folding only as a resize; when it settles, a globe shown whole is fitted to the new screen and a chosen place is moved clear of its card (`settle()` in `app.js`). Page sizes come from published measurements: 382 x 580 folded, 951 x 537 open in Safari, 867 x 594 open from the Home Screen, 669 x 825 upright.
+
 ## Layers
 
 | Layer | Source | Shipped in `tiles/` | Live when zoomed in |

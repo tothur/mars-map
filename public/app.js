@@ -187,7 +187,7 @@
     if (map?.getLayer('names')) map.setFilter('names', onNow());
   };
   $('#kinds').addEventListener('change', e => setKind(e.target.id.slice(5), e.target.checked));
-  const panel = $('#names'), small = matchMedia('(max-width:760px),(max-height:640px)');
+  const panel = $('#names'), small = matchMedia('(max-width:600px),(max-height:700px)');
   const openNames = on => { panel.classList.toggle('open', on); $('#names-open').setAttribute('aria-expanded', on || !small.matches); };
   openNames(false);
   small.addEventListener('change', () => openNames(false));
@@ -240,19 +240,41 @@
   // Perspective makes the visible disc smaller than the sphere's own radius r: seen from distance d above the surface.
   const eye = () => innerHeight * 1.5, disc = r => eye() * Math.tan(Math.asin(r / (eye() + r)));
   function fitGlobe() {
-    const k = Math.sin(Math.atan(Math.min(innerWidth * .46, innerHeight * .425) / eye()));
+    const e = edges(), k = Math.sin(Math.atan(Math.min((innerWidth - e.left - e.right) * .46, innerHeight * .425) / eye()));
     return Math.log2(eye() * k / (1 - k) * 2 * Math.PI / 512);
   }
+  // ---- Room for the map: screen edges the system keeps for itself, then whatever the card and dock cover
+  const strip = document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;visibility:hidden;pointer-events:none;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)' }));
+  function edges() { const s = getComputedStyle(strip); return { left: parseFloat(s.paddingLeft) || 0, right: parseFloat(s.paddingRight) || 0, top: 0, bottom: 0 }; }
+  function room() {
+    const e = edges(), w = innerWidth, h = innerHeight;
+    if (w > 1000 || $('#card').hidden) return { ...e, bottom: w > 1000 ? 60 : 0 };
+    const c = $('#card').getBoundingClientRect(), low = h - $('#dock').getBoundingClientRect().top;
+    return w > h ? { ...e, left: Math.max(c.right, w / 2), top: 62, bottom: low } : { ...e, top: c.bottom, bottom: low };
+  }
+  // Folding, unfolding and turning only resize the page, in two or three steps. Once it settles, a globe that was
+  // shown whole is fitted to the new screen, and a place that was flown to is moved clear of the card again.
+  let led = false, fit = fitGlobe(), settling;
+  const whole = () => Math.abs(map.getZoom() - fit) < .3;
+  function settle() {
+    if (!map) return;
+    if (map.isMoving()) { map.once('moveend', () => { clearTimeout(settling); settling = setTimeout(settle, 60); }); return; }
+    const all = whole(); fit = fitGlobe();
+    map.easeTo({ padding: led ? room() : edges(), ...(all ? { zoom: fit } : {}), duration: quiet ? 0 : 400 });
+  }
+  addEventListener('resize', () => { clearTimeout(settling); settling = setTimeout(settle, 180); });
+
   function start() {
     paintLayers();
     const v = saved.view;
     try {
       map = new maplibregl.Map({
         container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: 14, fadeDuration: quiet ? 0 : 250,
-        center: v ? v.c : [-88, 4], zoom: v ? v.z : fitGlobe(), bearing: v ? v.b : 0, pitch: v ? v.p : 0, canvasContextAttributes: { antialias: true }
+        center: v ? v.c : [-88, 4], zoom: v && !v.w ? v.z : fit, bearing: v ? v.b : 0, pitch: v ? v.p : 0, canvasContextAttributes: { antialias: true }
       });
     } catch (e) { console.error(e); return fail('This map needs WebGL 2, which this browser has turned off.'); }
     window.mars = map;
+    map.setPadding(edges());
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
       for (const ok of [true, false]) map.addImage(ok ? 'landed' : 'lost', pin(ok), { pixelRatio: 3 });
@@ -264,7 +286,7 @@
     });
     map.on('render', orb);
     map.on('move', () => { drawScale(); compass(); });
-    map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch() } }); if (!pointer) readout(map.getCenter()); });
+    map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole() } }); if (!pointer) readout(map.getCenter()); });
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
     const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
     map.on('mousemove', e => { map.getCanvas().style.cursor = hit(e.point) ? 'pointer' : ''; });
@@ -276,7 +298,8 @@
   function orb() {
     const z = map.getZoom(), px = 2 * disc(512 * 2 ** z / 2 / Math.PI / Math.max(.05, Math.cos(map.getCenter().lat * rad)));
     const f = saved.flat ? 0 : clamp(1 - map.getPitch() / 25, 0, 1) * clamp((5.2 - z) / 1.4, 0, 1);
-    for (const el of [$('#halo'), $('#limb')]) { el.style.opacity = f; if (f) el.style.scale = px / 710; }
+    const m = map.getPadding(), at = `${(m.left - m.right) / 2}px ${(m.top - m.bottom) / 2}px`;
+    for (const el of [$('#halo'), $('#limb')]) { el.style.opacity = f; if (f) { el.style.scale = px / 710; el.style.translate = at; } }
   }
 
   // ---- Readout, scale, compass
@@ -335,12 +358,12 @@
     map.getSource('mark')?.setData({ type: 'FeatureCollection', features: ring.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : [] });
     if (map.getLayer('chosen')) { map.setFilter('chosen', ['==', ['get', 'id'], n ? n.id : '']); map.setFilter('names', onNow()); }
     try { history.replaceState(null, '', n ? '#' + n.id : location.pathname + location.search); } catch { }
-    if (!n) return;
+    if (!n) { if (led) { led = false; map.easeTo({ padding: edges(), duration: quiet ? 0 : 500 }); } return; }
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
     const facts = n.kind === 'landing'
-      ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
-      : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
+      ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
+      : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}</p>
       <dl>${facts}</dl>
@@ -351,9 +374,10 @@
     if (fly) visit(n);
   }
   function visit(n) {
-    const px = Math.min(innerWidth, innerHeight) * .42, lat = clamp(n.lat, -84, 84);
+    const pad = room(); led = true;
+    const px = Math.min(innerWidth * .42, innerHeight * .42, (innerHeight - pad.top - pad.bottom) * .9), lat = clamp(n.lat, -84, 84);
     const zoom = clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
-    map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: innerWidth > 760 ? { left: 0, top: 0, bottom: 60, right: 0 } : { left: 0, right: 0, top: 200, bottom: 100 } });
+    map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: pad });
   }
   function fromHash() { const n = byId.get(decodeURIComponent(location.hash.slice(1))); if (n) choose(n, true); return n; }
   addEventListener('hashchange', () => { if (map) fromHash(); });
