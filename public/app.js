@@ -39,26 +39,26 @@
   let blend = clamp(+saved.blend || 0, 0, 100);
 
   // MapLibre copies a tile's picture to the graphics chip at once but never frees the original, so do that for it.
-  const lend = bitmap => { setTimeout(() => bitmap.close(), 3000); return { data: bitmap }; };
+  const lend = bitmap => { setTimeout(() => bitmap.close(), 1000); return { data: bitmap }; };
 
-  // ---- Shipped tiles: 8 x 8 tiles to a sheet, cut on demand
-  const sheets = new Map(), ROOM = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900 ? 7 : 14;
-  function sheet(set, z, sx, sy) {
-    const k = `${set}/${z}/${sx}_${sy}`;
-    let p = sheets.get(k);
-    if (p) sheets.delete(k);
-    else p = fetch(new URL(`tiles/${k}.webp`, document.baseURI)).then(r => { if (!r.ok) throw new Error(`${k}: ${r.status}`); return r.blob(); })
-      .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
-    sheets.set(k, p);
-    p.catch(() => sheets.delete(k));
-    // A decoded sheet is 16 MB. Phones get a short list, and dropped ones are freed once nobody can still be cutting from them.
-    if (sheets.size > ROOM) { const [k0, old] = sheets.entries().next().value; sheets.delete(k0); setTimeout(() => old.then(b => b.close(), () => { }), 4000); }
-    return p;
-  }
-  maplibregl.addProtocol('sheet', async ({ url }) => {
-    const [set, z, x, y] = url.slice(8).split('/').map((v, i) => i ? +v : v);
-    const s = await sheet(set, z, Math.floor(x / SHEET), Math.floor(y / SHEET));
-    return lend(await createImageBitmap(s, x % SHEET * 256, y % SHEET * 256, 256, 256));
+  // ---- Shipped tiles: sheets of 2048 px, fetched and cut off the main thread by sheet-worker.js
+  let cutter, cuts = new Map(), cut = 0;
+  const ask = (path, x, y, size, signal) => new Promise((yes, no) => {
+    if (!cutter) {
+      cutter = new Worker(new URL('sheet-worker.js', document.baseURI));
+      cutter.onmessage = ({ data }) => { const c = cuts.get(data.id); cuts.delete(data.id); if (!c) data.bitmap?.close(); else if (data.error) c[1](new Error(data.error)); else c[0](data); };
+      cutter.onerror = e => { for (const c of cuts.values()) c[1](new Error(e.message || 'sheet worker')); cuts.clear(); };
+      cutter.postMessage({ room: navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900 ? 5 : 8 });
+    }
+    const id = ++cut; cuts.set(id, [yes, no]);
+    signal?.addEventListener('abort', () => { if (cuts.delete(id)) { cutter.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
+    cutter.postMessage({ id, path: new URL(`tiles/${path}.webp`, document.baseURI).href, x, y, size });
+  });
+  // Pictures are cut to 512 px, a quarter as many tiles to draw as 256: a 512 px tile at zoom z has the pixels of sheet level z + 1.
+  maplibregl.addProtocol('sheet', async ({ url }, abort) => {
+    const [set, z, x, y] = url.slice(8).split('/').map((v, i) => i ? +v : v), size = set === 'dem' ? 256 : 512, n = SHEET * 256 / size;
+    const { bitmap } = await ask(`${set}/${size === 512 ? z + 1 : z}/${Math.floor(x / n)}_${Math.floor(y / n)}`, x % n * size, y % n * size, size, abort.signal);
+    return lend(bitmap);
   });
 
   // ---- Live tiles: fetched and reprojected off the main thread
@@ -94,16 +94,12 @@
   }
 
   // ---- Heights under a point, bilinear, metres
-  const probe = Object.assign(document.createElement('canvas'), { width: 2, height: 2 }).getContext('2d', { willReadFrequently: true });
   async function height(lng, lat, zoom) {
     const z = clamp(Math.round(zoom), 2, DEM), N = 256 << z;
     const X = ((lng + 180) / 360 % 1 + 1) % 1 * N - .5;
     const Y = clamp((1 - Math.asinh(Math.tan(clamp(lat, -85, 85) * rad)) / Math.PI) / 2 * N - .5, 0, N - 1);
     const x0 = clamp(Math.floor(X), 0, N - 1), y0 = Math.floor(Y), S = 256 * SHEET;
-    const s = await sheet('dem', z, Math.floor(x0 / S), Math.floor(y0 / S));
-    const px = Math.min(x0 % S, s.width - 2), py = Math.min(y0 % S, s.height - 2);
-    probe.drawImage(s, px, py, 2, 2, 0, 0, 2, 2);
-    const d = probe.getImageData(0, 0, 2, 2).data, h = i => d[i * 4] * 256 + d[i * 4 + 1] - 10000;
+    const { pixels: d } = await ask(`dem/${z}/${Math.floor(x0 / S)}_${Math.floor(y0 / S)}`, x0 % S, y0 % S), h = i => d[i * 4] * 256 + d[i * 4 + 1] - 10000;
     const fx = clamp(X - x0, 0, 1), fy = clamp(Y - y0, 0, 1);
     return (h(0) * (1 - fx) + h(1) * fx) * (1 - fy) + (h(2) * (1 - fx) + h(3) * fx) * fy;
   }
@@ -144,7 +140,7 @@
     version: 8,
     projection: { type: saved.flat ? 'mercator' : 'globe' },
     sources: {
-      ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: l.shipped }])),
+      ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 512, maxzoom: l.shipped - 1 }])),
       ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
       ...Object.fromEntries([...OVERLAYS].map(([i, s]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: s.from, maxzoom: s.depth + 1, bounds: i.startsWith('hirise-color') ? s.tint.bounds : s.bounds }])),
       dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
@@ -306,7 +302,7 @@
     const v = saved.view;
     try {
       map = new maplibregl.Map({
-        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250, maxTileCacheSize: 48,
+        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250, maxTileCacheSize: 32,
         center: v ? v.c : [-88, 4], zoom: v && !v.w ? v.z : fit, bearing: v ? v.b : 0, pitch: v ? v.p : 0
       });
     } catch (e) { console.error(e); return fail('This map needs WebGL 2, which this browser has turned off.'); }
@@ -322,7 +318,7 @@
       paintLayers();
       if (saved.relief) setRelief(true);
       if (!fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && v?.n) && !v) keep({});
-      map.once('idle', () => { fail(''); root.dataset.ready = ''; setTimeout(() => keep({ opening: false }), 4000); });
+      map.once('idle', () => { fail(''); root.dataset.ready = ''; settled = true; readout(map.getCenter()); offline(); setTimeout(() => keep({ opening: false }), 4000); });
     });
     map.on('render', orb);
     map.on('move', () => { drawScale(); compass(); closeNote(); const { lng, lat } = map.getCenter(), s = near(lng, lat); if (s && map.getMaxZoom() < s.closest) map.setMaxZoom(s.closest); });
@@ -333,7 +329,16 @@
     const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
     map.on('mousemove', e => { map.getCanvas().style.cursor = hit(e.point) ? 'pointer' : ''; });
     map.on('click', e => { const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); if (small.matches) openNames(false); });
-    drawScale(); compass(); readout(map.getCenter());
+    calm(); boxes(); drawScale(); compass();
+  }
+  // MapLibre works out the place under every finger and pointer move, which in relief waits for the graphics chip each time.
+  // Nothing here listens to touch moves, and once a frame while the map is still is enough for the pointer.
+  function calm() {
+    const { mapEvent, blockableMapEvent: pointers } = map.handlers?._handlersById || {};
+    if (mapEvent?.touchmove) mapEvent.touchmove = () => { };
+    if (!pointers?.mousemove) return;
+    const over = pointers.mousemove; let last = null;
+    pointers.mousemove = e => { if (!last) requestAnimationFrame(() => { const l = last; last = null; if (!map.isMoving()) over.call(pointers, l); }); last = e; };
   }
 
   // ---- Halo and shaded limb follow the globe
@@ -345,16 +350,18 @@
   }
 
   // ---- Readout, scale, compass
-  let pointer = false, turn = 0;
+  let pointer = false, turn = 0, settled = false;                  // heights are megabytes: let the first picture load before them
   async function readout(p) {
     if (!isFinite(p.lng) || !isFinite(p.lat)) return;
     const t = ++turn;
     $('#pos').textContent = place(p.lng, p.lat);
+    if (!settled) return;
     try { const h = await height(p.lng, p.lat, map.getZoom() + 1); if (t === turn) $('#ele').textContent = metres(h); } catch { if (t === turn) $('#ele').textContent = ''; }
   }
   function dist(a, b) { const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); }
   function drawScale() {
-    const p = map.project(map.getCenter()), per = dist(map.unproject([p.x - 20, p.y]), map.unproject([p.x + 20, p.y])) / 40;
+    // Worked out, not measured with unproject(): in relief that reads back from the graphics chip, twice a frame, and stalls it.
+    const per = FULL * Math.cos(map.getCenter().lat * rad) / 2 ** map.getZoom();
     if (!(per > 0)) return;
     const most = per * 130, e = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].find(k => k * e <= most) * e;
     $('#scale i').style.width = n / per + 'px';
@@ -366,20 +373,51 @@
   $('#in').onclick = () => map?.zoomIn(); $('#out').onclick = () => map?.zoomOut();
   $('#north').onclick = () => map?.easeTo({ bearing: 0, pitch: 0 });
   // MapLibre 5.24 pairs every picture tile with every terrain tile, allocating for each pair before it checks whether the two
-  // even overlap. Close up that is ten thousand pairs a frame, enough garbage to crash an iPad. Hand it only those that do.
+  // even overlap. Close up that is ten thousand pairs a frame, enough garbage to crash an iPad. Hand it only those that do,
+  // and keep the answers for as long as the terrain tiles stay the same.
   function thrift(tiles) {
     const pair = tiles?._getTerrainCoordsForRegularTile;
     if (!pair || !tiles._renderableTilesKeys || Object.hasOwn(tiles, '_getTerrainCoordsForRegularTile')) return;
+    const known = new Map(); let list, sign;
     tiles._getTerrainCoordsForRegularTile = function (id) {
       const all = this._renderableTilesKeys, c = id.canonical;
+      if (all !== list) { list = all; const now = all.join(); if (now !== sign) { sign = now; known.clear(); } }
+      let found = known.get(id.key);
+      if (found) return found;
       this._renderableTilesKeys = all.filter(k => { const t = this._tiles[k].tileID.canonical; return t.equals(c) || t.isChildOf(c) || c.isChildOf(t); });
-      try { return pair.call(this, id); } finally { this._renderableTilesKeys = all; }
+      try { found = pair.call(this, id); } finally { this._renderableTilesKeys = all; }
+      known.set(id.key, found);
+      return found;
+    };
+  }
+  // To choose tiles, MapLibre works out the box around each candidate anew for every source in every frame. It keeps them on the
+  // globe but not close up, where they come to a megabyte a frame. They only change with the heights, so keep them until then.
+  function boxes() {
+    const flat = map.transform?._mercatorTransform || map.transform, kind = Object.getPrototypeOf(flat?.getCoveringTilesDetailsProvider?.() || {});
+    const box = kind?.getTileBoundingVolume; if (!box || kind.prepareNextFrame?.length !== 0) return;
+    let known = [], count = 0, last, high;
+    const once = new Map(), forget = () => { known = []; count = 0; once.clear(); };
+    map.on('data', e => { if (e.sourceId === 'dem') forget(); });
+    map.on('terrain', forget);
+    kind.getTileBoundingVolume = function (tile, wrap, elevation, options) {
+      const terrain = options?.terrain || null, { x, y, z } = tile, n = 2 ** z, key = ((wrap + 4) * n + x) * n + y;
+      if (terrain !== last) { last = terrain; forget(); }
+      if (elevation !== high) { high = elevation; once.clear(); }
+      let b = known[z]?.get(key) || once.get(z + '/' + key);
+      if (b) return b;
+      b = box.call(this, tile, wrap, elevation, options);
+      // Without heights the box follows the height of the view's center instead, so it is good only until that changes.
+      if (terrain ? b.min[2] !== Math.min(0, elevation) || b.max[2] !== Math.max(0, elevation) : !elevation) { if (++count > 6000) { forget(); count = 1; } (known[z] ||= new Map()).set(key, b); } else once.set(z + '/' + key, b);
+      return b;
     };
   }
   function setRelief(on) {
     // MapLibre scales heights for Earth's circumference, so correct for Mars, then exaggerate 2.5 times.
     map.setTerrain(on ? { source: 'dem', exaggeration: 40075.017 / (2 * Math.PI * R) * 2.5 } : null);
     if (on) thrift(map.terrain?.tileManager);
+    // Terrain is painted into textures that are reused while they stay the same. MapLibre holds 30, a large tilted view needs
+    // some 50, and one too few means painting them all again in every frame. They are only made when a view needs them.
+    const pool = map.painter?.renderToTexture?.pool; if (on && pool?._size === 30) pool._size = 56;
     $('#relief').setAttribute('aria-pressed', on); keep({ relief: on });
   }
   $('#relief').onclick = () => { if (!map) return; const on = !saved.relief; setRelief(on); map.easeTo({ pitch: on ? 60 : 0, zoom: on ? Math.max(map.getZoom(), 4.5) : map.getZoom(), duration: 1200 }); };
@@ -443,7 +481,7 @@
   }
   addEventListener('hashchange', () => { if (map) fromHash(); });
 
-  if (window.INSTALLABLE && 'serviceWorker' in navigator && isSecureContext) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is off:', e.message)));
+  function offline() { if (window.INSTALLABLE && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is off:', e.message)); }
 
   // ---- Search
   const q = $('#q'), hits = $('#hits'); let found = [], at = 0;
