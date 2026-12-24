@@ -657,7 +657,7 @@
   function offline() { if (window.INSTALLABLE && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is off:', e.message)); }
 
   // ---- Search
-  const q = $('#q'), hits = $('#hits'); let found = [], at = 0;
+  const q = $('#q'), hits = $('#hits'), find = $('#find'); let found = [], at = 0, held = false;
   function search() {
     const t = plain(q.value.trim());
     found = !t ? STARTERS.map(i => byId.get(i)).filter(Boolean)
@@ -667,16 +667,19 @@
     hits.scrollTop = 0; mark(); openHits(true);
   }
   function mark() { hits.querySelectorAll('[role=option]').forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); }); if (found.length) q.setAttribute('aria-activedescendant', 'hit-' + at); else q.removeAttribute('aria-activedescendant'); }
-  function openHits(on) { hits.hidden = !on; q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen && !measuring; } }
+  function openHits(on) { if (!on) held = false; hits.hidden = !on; find.classList.toggle('searching', on); q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen && !measuring; } }
   function take(n) { if (!n || !map) return; q.value = ''; q.blur(); openHits(false); choose(n, true); }
   q.addEventListener('focus', () => names.length && search());
   q.addEventListener('input', search);
-  q.addEventListener('blur', () => openHits(false));
+  // A touch on the list takes the focus from the field before it counts as a click, so the list stays until something is picked or
+  // the touch lands elsewhere. Closing on blur alone took it away from under the finger.
+  q.addEventListener('blur', () => { if (!held) openHits(false); });
+  addEventListener('pointerdown', e => { held = hits.contains(e.target); if (!hits.hidden && !find.contains(e.target)) { q.blur(); openHits(false); } }, true);
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) at = (at + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length; mark(); }
-    else if (e.key === 'Escape') { q.value = ''; q.blur(); }
+    else if (e.key === 'Escape') { q.value = ''; held = false; q.blur(); }
   });
-  $('#find').addEventListener('submit', e => { e.preventDefault(); take(found[at]); });
+  find.addEventListener('submit', e => { e.preventDefault(); take(found[at]); });
   hits.addEventListener('pointerdown', e => e.preventDefault());
   hits.addEventListener('click', e => { const li = e.target.closest('[data-i]'); if (li) take(found[+li.dataset.i]); });
 
