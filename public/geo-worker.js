@@ -133,7 +133,7 @@ const readMask = url => fetch(url).then(async r => {
 async function paint({ data: o }, x, at, level, t) {
   const T = Math.min(level, t.depth), k = 2 ** (T - level), left = (x * C + .5) * k - .5, tops = at.map(v => (v + .5) * k - .5);
   const x0 = Math.floor(left / C), y0 = Math.floor(tops[0] / C), w = Math.floor((left + (C - 1) * k + 1) / C) - x0 + 1, h = Math.floor((tops[C - 1] + 1) / C) - y0 + 1;
-  const src = await Promise.all(Array.from({ length: w * h }, (_, i) => load(t.url, T, y0 + Math.floor(i / w), x0 + i % w, small, null, closeups, '.webp')));
+  const src = await Promise.all(Array.from({ length: w * h }, (_, i) => load(t.url, T, y0 + Math.floor(i / w), x0 + i % w, small, null, closeups, '.webp?v=' + t.version)));
   const low = Math.log(t.low) / 2.2, span = Math.log(t.high) / 2.2 - low;
   const px = (X, Y, c) => { const s = src[(Math.floor(Y / C) - y0) * w + Math.floor(X / C) - x0]; return s ? s[(Y % C * C + X % C) * 4 + c] : 0; };
   for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) {

@@ -201,9 +201,11 @@ if __name__=='__main__':
         outs.append((c,cov))
     a=AOK&(outs[0][1]>0); c=np.where(AOK,outs[0][0],outs[1][0]); cov=np.where(AOK,outs[0][1],np.where(BOK,outs[1][1],0))
     any_=AOK|BOK; print('from photos',(cov>0)[AOK|BOK].mean().round(3)); raw=cov>0
-    r=30; dist=nd.distance_transform_edt(~np.pad(raw,r+2)); near=dist<=r; closed=(nd.distance_transform_edt(near)>r)[r+2:-r-2,r+2:-r-2]&any_   # slivers up to 60 px, about 300 m
-    fill=closed&~raw; w=nd.gaussian_filter(np.where(raw,1,0).astype(np.float32),12); g=nd.gaussian_filter(np.where(raw,c,0).astype(np.float32),12)/np.maximum(w,1e-6)
-    i=nd.distance_transform_edt(~raw,return_distances=False,return_indices=True); far=c[i[0],i[1]]; e=nd.gaussian_filter(np.where(raw,c,far),8); c=np.where(raw,c,np.where(w>.02,g,e)); keep=raw|fill
+    # Sharp ground that no color picture covers takes the tint around it: a smooth average, near neighbours counting most
+    num=den=0
+    for sigma,part in((12,1),(40,1e-2),(120,1e-4),(360,1e-6)):
+        num=num+part*nd.gaussian_filter(np.where(raw,c,0).astype(np.float32),sigma); den=den+part*nd.gaussian_filter(raw.astype(np.float32),sigma)
+    c=np.where(raw,c,num/np.maximum(den,1e-12)); keep=any_; print('tint guessed on',(any_&~raw)[any_].mean().round(3),'of the sharp ground')
     edge=np.clip(nd.distance_transform_edt(np.pad(keep,1))[1:-1,1:-1]/6,0,1); cov=edge*keep
 
     # ---- Tiles
