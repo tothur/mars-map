@@ -118,11 +118,13 @@ async function relief(id, z, x, y, base) {
 // ---- HiRISE: 256 px tiles from one or more mosaics, the first on top
 const C = 256;
 async function small(r) {
-  const b = await createImageBitmap(await r.blob()), g = new OffscreenCanvas(C, C).getContext('2d', { willReadFrequently: true });
-  g.drawImage(b, 0, 0); b.close();
-  return g.getImageData(0, 0, C, C).data;
+  const b = await createImageBitmap(await r.blob());
+  desk ||= new OffscreenCanvas(C, C).getContext('2d', { willReadFrequently: true });
+  desk.clearRect(0, 0, C, C); desk.drawImage(b, 0, 0); b.close();
+  return desk.getImageData(0, 0, C, C).data;
 }
 const masks = new Map();
+let desk;
 const readMask = url => fetch(url).then(async r => {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const b = await createImageBitmap(await r.blob()), g = new OffscreenCanvas(b.width, b.height).getContext('2d');
@@ -134,14 +136,22 @@ async function paint({ data: o }, x, at, level, t) {
   const T = Math.min(level, t.depth), k = 2 ** (T - level), left = (x * C + .5) * k - .5, tops = at.map(v => (v + .5) * k - .5);
   const x0 = Math.floor(left / C), y0 = Math.floor(tops[0] / C), w = Math.floor((left + (C - 1) * k + 1) / C) - x0 + 1, h = Math.floor((tops[C - 1] + 1) / C) - y0 + 1;
   const src = await Promise.all(Array.from({ length: w * h }, (_, i) => load(t.url, T, y0 + Math.floor(i / w), x0 + i % w, small, null, closeups, '.webp?v=' + t.version)));
+  // Plain numbers and typed arrays only: a closure per pixel here once cost a gigabyte of garbage on a tilted view.
   const low = Math.log(t.low) / 2.2, span = Math.log(t.high) / 2.2 - low;
-  const px = (X, Y, c) => { const s = src[(Math.floor(Y / C) - y0) * w + Math.floor(X / C) - x0]; return s ? s[(Y % C * C + X % C) * 4 + c] : 0; };
-  for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) {
-    const q = (r * C + c) * 4; if (!o[q + 3]) continue;
-    const X = left + c * k, Y = tops[r], X0 = Math.floor(X), Y0 = Math.floor(Y), fx = X - X0, fy = Y - Y0;
-    const mix = n => (px(X0, Y0, n) * (1 - fx) + px(X0 + 1, Y0, n) * fx) * (1 - fy) + (px(X0, Y0 + 1, n) * (1 - fx) + px(X0 + 1, Y0 + 1, n) * fx) * fy;
-    const known = mix(1), ratio = low + mix(0) / 255 * span, grey = o[q] * t.gain;
-    o[q] = grey; o[q + 1] = grey * Math.exp(ratio); o[q + 2] = grey * Math.exp(ratio * 1.5); o[q + 3] *= known / 255;
+  const cols = new Int32Array(C), across = new Float64Array(C);
+  for (let c = 0; c < C; c++) { const X = left + c * k; cols[c] = Math.floor(X); across[c] = X - cols[c]; }
+  for (let r = 0; r < C; r++) {
+    const Y0 = Math.floor(tops[r]), fy = tops[r] - Y0, Y1 = Y0 + 1;
+    const up = (Math.floor(Y0 / C) - y0) * w - x0, dn = (Math.floor(Y1 / C) - y0) * w - x0, ru = Y0 % C * C, rd = Y1 % C * C;
+    for (let c = 0; c < C; c++) {
+      const q = (r * C + c) * 4; if (!o[q + 3]) continue;
+      const X0 = cols[c], X1 = X0 + 1, fx = across[c], t0 = Math.floor(X0 / C), t1 = Math.floor(X1 / C), i0 = X0 % C, i1 = X1 % C;
+      const a = src[up + t0], b = src[up + t1], d = src[dn + t0], e = src[dn + t1], ia = (ru + i0) * 4, ib = (ru + i1) * 4, id = (rd + i0) * 4, ie = (rd + i1) * 4;
+      const tone = ((a ? a[ia] : 0) * (1 - fx) + (b ? b[ib] : 0) * fx) * (1 - fy) + ((d ? d[id] : 0) * (1 - fx) + (e ? e[ie] : 0) * fx) * fy;
+      const known = ((a ? a[ia + 1] : 0) * (1 - fx) + (b ? b[ib + 1] : 0) * fx) * (1 - fy) + ((d ? d[id + 1] : 0) * (1 - fx) + (e ? e[ie + 1] : 0) * fx) * fy;
+      const ratio = low + tone / 255 * span, grey = o[q] * t.gain;
+      o[q] = grey; o[q + 1] = grey * Math.exp(ratio); o[q + 2] = grey * Math.exp(ratio * 1.5); o[q + 3] *= known / 255;
+    }
   }
 }
 async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
@@ -182,12 +192,18 @@ async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
   return createImageBitmap(out);
 }
 
+let busy = 0; const line = [];
+async function turn(work) {
+  if (busy >= 6) await new Promise(go => line.push(go)); else busy++;
+  try { return await work(); } finally { const next = line.shift(); if (next) next(); else busy--; }
+}
+
 onmessage = async ({ data }) => {
   if (data.ramp) return setRamp(data.ramp);
   if (data.cancel) return void live.delete(data.cancel);
   const { id, z, x, y, base, heights, close } = data; live.set(id, 1);
   try {
-    if (close) { const bitmap = await closeup(id, z, x, y, close); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
+    if (close) { const bitmap = await turn(() => live.has(id) ? closeup(id, z, x, y, close) : null); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (heights) { const bitmap = await relief(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S);
     for (let r = 0; r < S; r++) {

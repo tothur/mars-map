@@ -38,6 +38,9 @@
   let layer = LAYERS.some(l => l.id === saved.layer) ? saved.layer : 'elevation';
   let blend = clamp(+saved.blend || 0, 0, 100);
 
+  // MapLibre copies a tile's picture to the graphics chip at once but never frees the original, so do that for it.
+  const lend = bitmap => { setTimeout(() => bitmap.close(), 3000); return { data: bitmap }; };
+
   // ---- Shipped tiles: 8 x 8 tiles to a sheet, cut on demand
   const sheets = new Map(), ROOM = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900 ? 7 : 14;
   function sheet(set, z, sx, sy) {
@@ -55,7 +58,7 @@
   maplibregl.addProtocol('sheet', async ({ url }) => {
     const [set, z, x, y] = url.slice(8).split('/').map((v, i) => i ? +v : v);
     const s = await sheet(set, z, Math.floor(x / SHEET), Math.floor(y / SHEET));
-    return { data: await createImageBitmap(s, x % SHEET * 256, y % SHEET * 256, 256, 256) };
+    return lend(await createImageBitmap(s, x % SHEET * 256, y % SHEET * 256, 256, 256));
   });
 
   // ---- Live tiles: fetched and reprojected off the main thread
@@ -67,7 +70,7 @@
       geo = new Worker(new URL('geo-worker.js', document.baseURI));
       geo.onmessage = ({ data: { id, bitmap, error } }) => {
         const j = jobs.get(id); jobs.delete(id);
-        if (bitmap) { if (!j?.[2]) good++; j ? j[0]({ data: bitmap }) : bitmap.close(); }
+        if (bitmap) { if (!j?.[2]) good++; j ? j[0](lend(bitmap)) : bitmap.close(); }
         else { if (!j?.[2] && ++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
       };
       geo.onerror = () => noLive();
@@ -145,8 +148,8 @@
       ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
       ...Object.fromEntries([...OVERLAYS].map(([i, s]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: s.from, maxzoom: s.depth + 1, bounds: i.startsWith('hirise-color') ? s.tint.bounds : s.bounds }])),
       dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
-      names: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      mark: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+      names: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
+      mark: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
@@ -296,14 +299,21 @@
 
   function start() {
     paintLayers();
+    // If the page died while opening last time, the same view would only kill it again: start from the globe, without relief.
+    if (saved.opening) keep({ view: null, relief: false });
+    keep({ opening: true });
+    addEventListener('pagehide', () => keep({ opening: false }));
     const v = saved.view;
     try {
       map = new maplibregl.Map({
-        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250,
-        center: v ? v.c : [-88, 4], zoom: v && !v.w ? v.z : fit, bearing: v ? v.b : 0, pitch: v ? v.p : 0, canvasContextAttributes: { antialias: true }
+        container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250, maxTileCacheSize: 48,
+        center: v ? v.c : [-88, 4], zoom: v && !v.w ? v.z : fit, bearing: v ? v.b : 0, pitch: v ? v.p : 0
       });
     } catch (e) { console.error(e); return fail('This map needs WebGL 2, which this browser has turned off.'); }
     window.mars = map;
+    // Tilted, the view reaches far: draw what lies beyond the middle with coarser close-ups, one more level for each doubling
+    // of the distance, and what lies before it no finer than the middle. Otherwise one view asks for two hundred tiles.
+    map.once('style.load', () => { for (const i of OVERLAYS.keys()) { const s = map.getSource(i); if (s) s.calculateTileZoom = (zoom, flat, up, middle) => zoom - 2 * Math.max(0, Math.log2(Math.hypot(flat, up) / middle)); } });
     map.setPadding(edges());
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
@@ -312,7 +322,7 @@
       paintLayers();
       if (saved.relief) setRelief(true);
       if (!fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && v?.n) && !v) keep({});
-      map.once('idle', () => { fail(''); root.dataset.ready = ''; });
+      map.once('idle', () => { fail(''); root.dataset.ready = ''; setTimeout(() => keep({ opening: false }), 4000); });
     });
     map.on('render', orb);
     map.on('move', () => { drawScale(); compass(); closeNote(); const { lng, lat } = map.getCenter(), s = near(lng, lat); if (s && map.getMaxZoom() < s.closest) map.setMaxZoom(s.closest); });
@@ -355,9 +365,21 @@
   // ---- Tools
   $('#in').onclick = () => map?.zoomIn(); $('#out').onclick = () => map?.zoomOut();
   $('#north').onclick = () => map?.easeTo({ bearing: 0, pitch: 0 });
+  // MapLibre 5.24 pairs every picture tile with every terrain tile, allocating for each pair before it checks whether the two
+  // even overlap. Close up that is ten thousand pairs a frame, enough garbage to crash an iPad. Hand it only those that do.
+  function thrift(tiles) {
+    const pair = tiles?._getTerrainCoordsForRegularTile;
+    if (!pair || !tiles._renderableTilesKeys || Object.hasOwn(tiles, '_getTerrainCoordsForRegularTile')) return;
+    tiles._getTerrainCoordsForRegularTile = function (id) {
+      const all = this._renderableTilesKeys, c = id.canonical;
+      this._renderableTilesKeys = all.filter(k => { const t = this._tiles[k].tileID.canonical; return t.equals(c) || t.isChildOf(c) || c.isChildOf(t); });
+      try { return pair.call(this, id); } finally { this._renderableTilesKeys = all; }
+    };
+  }
   function setRelief(on) {
     // MapLibre scales heights for Earth's circumference, so correct for Mars, then exaggerate 2.5 times.
     map.setTerrain(on ? { source: 'dem', exaggeration: 40075.017 / (2 * Math.PI * R) * 2.5 } : null);
+    if (on) thrift(map.terrain?.tileManager);
     $('#relief').setAttribute('aria-pressed', on); keep({ relief: on });
   }
   $('#relief').onclick = () => { if (!map) return; const on = !saved.relief; setRelief(on); map.easeTo({ pitch: on ? 60 : 0, zoom: on ? Math.max(map.getZoom(), 4.5) : map.getZoom(), duration: 1200 }); };
