@@ -19,9 +19,11 @@ It opens full screen with its own icon. After the first visit the whole globe wo
 
 | Layer | Source | Shipped in `tiles/` | Live when zoomed in |
 |---|---|---|---|
-| Elevation | MGS MOLA, 463 m heights, shaded and colored here | to 650 m per pixel | – |
+| Elevation | MGS MOLA, 463 m heights, shaded and colored here; close up, the USGS blend of MOLA with Mars Express HRSC stereo | to 650 m per pixel | to 200 m, Esri |
 | Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | to 232 m, Esri |
 | CTX | Murray Lab global mosaic V01 | to 1.3 km | to 5 m, Esri |
+
+The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the shipped MOLA heights (2.6 km).
 
 Live tiles come from `astro.arcgis.com`. If it cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
 
@@ -47,4 +49,4 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.
 
-Credits: NASA, JPL, MSSS, The Murray Lab (Caltech), Esri, USGS Astrogeology, IAU. MapLibre GL JS (BSD-3), Instrument Sans (OFL).
+Credits: NASA, JPL, ESA, DLR, FU Berlin, MSSS, The Murray Lab (Caltech), Esri, USGS Astrogeology, IAU. MapLibre GL JS (BSD-3), Esri LERC (Apache 2.0), Instrument Sans (OFL).

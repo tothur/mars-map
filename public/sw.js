@@ -3,7 +3,7 @@
 // Live tiles from other sites are left to the browser.
 const APP = 'mars-app-1', TILES = 'mars-tiles-1';
 const shell = ['./', 'style.css', 'app.js', 'glass.js', 'sources.js', 'geo-worker.js', 'manifest.webmanifest', 'data/names.json',
-  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'thumbs/elevation.webp', 'thumbs/color.webp', 'thumbs/ctx.webp', 'icons/icon-192.png',
+  'vendor/maplibre-gl.js', 'vendor/lerc.min.js', 'vendor/maplibre-gl.css', 'thumbs/elevation.webp', 'thumbs/color.webp', 'thumbs/ctx.webp', 'icons/icon-192.png',
   ...['normal', 'italic'].flatMap(s => ['', '-ext'].map(e => `fonts/instrument-sans-latin${e}-wght-${s}.woff2`))];
 // The whole globe at overview zoom works offline from the first visit (about 7 MB); closer tiles are saved as they are seen.
 const globe = ['elevation', 'color', 'ctx', 'dem'].flatMap(l => [0, 1, 2, 3].map(z => `tiles/${l}/${z}/0_0.webp`));

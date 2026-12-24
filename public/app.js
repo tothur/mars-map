@@ -55,11 +55,13 @@
         else { if (++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
       };
       geo.onerror = () => noLive();
+      geo.postMessage({ ramp: RAMP });
     }
     const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
     jobs.set(id, [yes, no]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
-    geo.postMessage({ id, z, x, y, base: LAYERS.find(l => l.id === layerId).live.url });
+    const { url: base, heights } = LAYERS.find(l => l.id === layerId).live;
+    geo.postMessage({ id, z, x, y, base, heights });
   }));
   // The servers cannot be reached (offline, or a page that may not load from other sites): stay on the shipped tiles and say so.
   function noLive() {
@@ -122,7 +124,7 @@
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
       ...rasters.flatMap(id => [id, id + '-live'].filter(s => s === id || LAYERS.find(l => l.id === id).live).map(s => ({
-        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: 5.5 }), layout: { visibility: 'none' },
+        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: LAYERS.find(l => l.id === id).shipped - .5 }), layout: { visibility: 'none' },
         paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': id === 'color' ? .3 : 0 }
       }))),
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
