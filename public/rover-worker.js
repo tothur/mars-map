@@ -55,10 +55,11 @@ if (typeof importScripts === 'function') onmessage = async ({ data: { shipped } 
   const store = await self.caches?.open(STORE).catch(() => null);
   const [a, b] = await Promise.all([get(shipped).catch(() => []), store?.match(shipped).then(r => r?.json()).catch(() => null)]);
   const had = ROVERS.map(({ id }) => { const [x, y] = [a, b || []].map(l => l.find(r => r.id === id)); return y && (!x || y.sol >= x.sol) ? y : x; });
-  if (had.some(Boolean)) postMessage({ rovers: had.filter(Boolean) });
+  const rest = a.filter(r => !ROVERS.some(({ id }) => id === r.id)), send = list => postMessage({ rovers: [...list.filter(Boolean), ...rest] });   // rest: Zhurong, whose path is final
+  if (had.some(Boolean) || rest.length) send(had);
   const got = await Promise.allSettled(ROVERS.map((r, i) => latest(r, had[i])));
   got.forEach(g => g.reason && console.warn('Rover path not updated:', g.reason.message));
   const now = got.map((g, i) => g.value || had[i]);
-  if (now.some((r, i) => r !== had[i])) { postMessage({ rovers: now.filter(Boolean) }); await store?.put(shipped, new Response(JSON.stringify(now.filter(Boolean)))).catch(() => { }); }
+  if (now.some((r, i) => r !== had[i])) { send(now); await store?.put(shipped, new Response(JSON.stringify(now.filter(Boolean)))).catch(() => { }); }
   postMessage({ done: true, failed: got.some(g => g.reason) });
 };

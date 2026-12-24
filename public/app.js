@@ -27,7 +27,7 @@
     g.drawImage(b, 0, 0); site.real = g.getImageData(0, 0, b.width, b.height);
   }).catch(e => console.warn('No HiRISE:', e.message))));
   const DEEP = 14;                                                // closest zoom, except where there is HiRISE
-  const STARTERS = ['perseverance-rover', 'curiosity-rover', 'perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
+  const STARTERS = ['perseverance-rover', 'curiosity-rover', 'zhurong-rover', 'perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
 
   // ---- What this viewer had open last time
   const KEY = 'mars-map';
@@ -287,11 +287,12 @@
     const now = rovers.map(r => r.id + r.stamp).join(); if (now === seen) return;
     const first = !seen; seen = now;
     for (const r of rovers) {
+      const done = r.stamp === 'final';
       const site = byId.get(r.id), id = r.id + '-rover', name = r.id[0].toUpperCase() + r.id.slice(1) + ' rover', n = byId.get(id) || {}, xy = r.path.flat();
       const box = [0, 1].map(i => [Math.min(...xy.map(c => c[i])), Math.max(...xy.map(c => c[i]))]);
-      Object.assign(n, { id, name, key: plain(name), kind: 'rover', type: 'Rover', agency: 'NASA', also: 'path traverse drive now', lon: r.lon, lat: r.lat, ele: r.ele, sol: r.sol, date: r.date, driven: r.km, from: 9, rank: -2e5, bounds: [[box[0][0], box[1][0]], [box[0][1], box[1][1]]] });
-      n.origin = `Where the rover stood after its latest drive on NASA’s map. Its path starts at the landing site${site ? `, ${dist({ lat: site.lat, lng: site.lon }, { lat: n.lat, lng: n.lon }).toFixed(1)} km away in a straight line` : ''}.`;
-      n.link = `https://science.nasa.gov/mission/${r.id === 'curiosity' ? 'msl-curiosity' : 'mars-2020-perseverance'}/location-map/`;
+      Object.assign(n, { id, name, key: plain(name), kind: 'rover', type: 'Rover', agency: site?.agency || 'NASA', done, also: 'path traverse drive now', lon: r.lon, lat: r.lat, ele: r.ele, sol: r.sol, date: r.date, driven: r.km, from: Math.max(9, Math.log2(90 * FULL / dist({ lat: box[1][0], lng: box[0][0] }, { lat: box[1][1], lng: box[0][1] }))), rank: -2e5, bounds: [[box[0][0], box[1][0]], [box[0][1], box[1][1]]] });
+      n.origin = done ? 'It stopped here for the winter in May 2022 and never woke. Route: CNSA/GRAS via azmth.space, CC BY 4.0, moved to fit this map.' : `Where the rover stood after its latest drive on NASA’s map. Its path starts at the landing site${site ? `, ${dist({ lat: site.lat, lng: site.lon }, { lat: n.lat, lng: n.lon }).toFixed(1)} km away in a straight line` : ''}.`;
+      n.link = done ? 'https://azmth.space/mars/data' : `https://science.nasa.gov/mission/${r.id === 'curiosity' ? 'msl-curiosity' : 'mars-2020-perseverance'}/location-map/`;
       if (!byId.has(id)) { byId.set(id, n); names.unshift(n); }
     }
     const all = (type, list) => ({ type: 'FeatureCollection', features: list.map(([coordinates, properties = {}]) => ({ type: 'Feature', properties, geometry: { type, coordinates } })) });
@@ -499,14 +500,14 @@
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
     const facts = n.kind === 'rover'
-      ? `<div><dt>Driven</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>Latest drive</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Sol</dt><dd>${n.sol.toLocaleString('en')}</dd></div>`
+      ? `<div><dt>Driven</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>${n.done ? 'Last recorded' : 'Latest drive'}</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Sol</dt><dd>${n.sol.toLocaleString('en')}</dd></div>`
       : n.kind === 'landing'
       ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}</p>
       <dl>${facts}</dl>
-      <footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
+      <footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? n.done ? 'Route data' : 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
     card.querySelector('.go').onclick = () => visit(n, n.kind === 'rover' && (near(n.lon, n.lat) ? 16 : DEEP));
     card.querySelector('.all')?.addEventListener('click', () => visit(n));
@@ -528,7 +529,7 @@
         if (read.width && innerWidth <= 600) free.bottom = Math.max(free.bottom, innerHeight - read.top);
       }
       const fits = .84 * Math.min((innerWidth - free.left - free.right) / ((e - w) / 360), (innerHeight - free.top - free.bottom) / (up(t) - up(s))) / 512;
-      return map.flyTo({ center: [(w + e) / 2, (s + t) / 2], zoom: clamp(Math.log2(fits), 6, 13), speed: 1.1, maxDuration: 4500, padding: free });
+      return map.flyTo({ center: [(w + e) / 2, (s + t) / 2], zoom: clamp(Math.log2(fits), 6, DEEP), speed: 1.1, maxDuration: 4500, padding: free });
     }
     const zoom = close || clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
     map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: pad });

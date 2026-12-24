@@ -43,9 +43,11 @@ Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps
 
 ## Rover paths
 
-The routes of Curiosity and Perseverance, with a dot and the sol for each stop close up, from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`). They update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
+The routes of Curiosity, Perseverance and Zhurong, with a dot and the sol for each stop close up. The first two come from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`) and update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
 
 Lines are thinned to within 0.4 m. Distance driven is NASA's figure, and the date of the latest drive is worked out from its sol.
+
+Zhurong's route is final: 1.9 km in Utopia Planitia, at 110 stops up to sol 325 (April 2022). The positions are the mission's own, from the labels of its navigation camera pictures (CNSA/GRAS, CC BY 4.0, [doi:10.6084/m9.figshare.29946872](https://doi.org/10.6084/m9.figshare.29946872)), compiled by [azmth.space](https://azmth.space/mars/data). Their frame is over a kilometre off, so the route was moved, without turning or stretching it, to fit the wheel tracks in HiRISE and then the CTX mosaic; `tools/build_rovers.mjs` says how. The check against the tracks used the trace made by [orrery](https://github.com/chipi/orrery).
 
 ## Names
 
