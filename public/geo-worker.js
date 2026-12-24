@@ -163,8 +163,10 @@ async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
   let gaps = C * C, failed = 0;
   for (const { url, gain, offset, masked, bounds: [w, s, e, t] } of mosaics) {
     if (!gaps || east <= w || west >= e || top <= s || foot >= t) continue;
+    // Rows beyond the mosaic do not exist, and asking for one would fail the whole tile
+    const inside = row => 90 - row * 180 / 2 ** level > s && 90 - (row + 1) * 180 / 2 ** level < t;
     let src, soft;
-    try { if (masked) { if (!masks.has(m.url)) masks.set(m.url, readMask(m.url).catch(e => { masks.delete(m.url); throw e; })); soft = await masks.get(m.url); } src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
+    try { if (masked) { if (!masks.has(m.url)) masks.set(m.url, readMask(m.url).catch(e => { masks.delete(m.url); throw e; })); soft = await masks.get(m.url); } src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => inside(first + i) && load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
     if (!live.has(id)) return null;
     for (let r = 0; r < C; r++) {
       const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / C) - first], b = src[Math.floor((v + 1) / C) - first];
@@ -198,11 +200,27 @@ async function turn(work) {
   try { return await work(); } finally { const next = line.shift(); if (next) next(); else busy--; }
 }
 
+// Heights at points along a line, straight from the server's grid. One line crosses only a few of its tiles.
+async function along(points, base, level) {
+  const down = 2 ** level, cols = G * 2 * down, rows = G * down, tiles = new Map();
+  const cells = points.map(([lng, lat]) => {
+    const X = (((lng + 180) / 360 % 1 + 1) % 1) * cols - .5, Y = Math.min(rows - 1.001, Math.max(0, (.5 - lat / 180) * rows - .5)), x = Math.floor(X), y = Math.floor(Y);
+    return [[x, y, (1 - X + x) * (1 - Y + y)], [x + 1, y, (X - x) * (1 - Y + y)], [x, y + 1, (1 - X + x) * (Y - y)], [x + 1, y + 1, (X - x) * (Y - y)]].map(([u, v, w]) => {
+      u = (u + cols) % cols; const row = Math.floor(v / G), col = Math.floor(u / G), key = row + '/' + col;
+      if (!tiles.has(key)) tiles.set(key, load(base, level, row, col, heightGrid.read, heightGrid.join));
+      return [key, v % G * G + u % G, w];
+    });
+  });
+  const got = new Map(await Promise.all([...tiles].map(async ([k, p]) => [k, await p])));
+  return Float32Array.from(cells, c => c.reduce((s, [k, i, w]) => s + (got.get(k)?.[i] ?? NaN) * w, 0));
+}
+
 onmessage = async ({ data }) => {
   if (data.ramp) return setRamp(data.ramp);
   if (data.cancel) return void live.delete(data.cancel);
-  const { id, z, x, y, base, heights, close } = data; live.set(id, 1);
+  const { id, z, x, y, base, heights, close, points } = data; live.set(id, 1);
   try {
+    if (points) return postMessage({ id, line: await along(points, base, z) });
     if (close) { const bitmap = await turn(() => live.has(id) ? closeup(id, z, x, y, close) : null); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (heights) { const bitmap = await relief(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S);

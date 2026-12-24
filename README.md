@@ -31,7 +31,7 @@ The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; e
 
 Close up in and around Jezero crater, CTX turns into HiRISE at up to 30 cm per pixel, from NASA Trek (`CLOSEUPS` in `sources.js`). Two mosaics are merged: the USGS 25 cm one made for the Perseverance landing on top, and around it JPL's wider one (76.8 to 77.7° E, 17.6 to 18.7° N: Jezero, Midway, northeast Syrtis), shown only where `data/hirise.png` says it is real HiRISE (55% of that box) and not CTX or HRSC filler. The two disagree by about 30 m where they meet. The map zooms further in there than elsewhere, and cards of places inside have a HiRISE button.
 
-In Jezero the Color layer turns into HiRISE too, in color close to natural. HiRISE photographs only the middle fifth of each picture in color, so `tools/bake_hirise_color.py` lines up 97 pictures from USGS's public store (`astrogeo-ard` on Amazon S3), evens out their tints and bakes the ratio of blue-green to red light into `tiles/jezero` at 5 m per pixel; the app lays it over the sharp grey mosaics (`tint` in `sources.js`). HiRISE has no separate blue filter, so blue is estimated from the other two. The color covers all the sharp ground in the box (77.2 to 77.6° E, 18.3 to 18.7° N), 94% of it. On 17% of that ground no color picture was available, so its tint is a smooth average of what surrounds it; hiding known strips the same way puts the error at about 1 step in 255, and under 5 for 95% of pixels.
+In Jezero the Color layer turns into HiRISE too, in color close to natural. It does so three zoom levels sooner than CTX (`tint.from`), because Viking is blurry by then. HiRISE photographs only the middle fifth of each picture in color, so `tools/bake_hirise_color.py` lines up 97 pictures from USGS's public store (`astrogeo-ard` on Amazon S3), evens out their tints and bakes the ratio of blue-green to red light into `tiles/jezero` at 5 m per pixel; the app lays it over the sharp grey mosaics (`tint` in `sources.js`). HiRISE has no separate blue filter, so blue is estimated from the other two. The color covers all the sharp ground in the box (77.2 to 77.6° E, 18.3 to 18.7° N), 94% of it. On 17% of that ground no color picture was available, so its tint is a smooth average of what surrounds it; hiding known strips the same way puts the error at about 1 step in 255, and under 5 for 95% of pixels.
 
 Gale crater has the same around Curiosity's landing site, its route and the foot of Mount Sharp (137.1 to 137.7° E, 4.2 to 4.9° S), at 60 cm per pixel: Trek's Curiosity mosaic, shown on the half of it that `data/hirise-gale.png` marks as real HiRISE. Its color comes from 125 pictures, lined up slope by slope. There 32% of the ground had no color picture. Tint follows brightness in Gale (dark sand is bluer, bright dust redder), so the estimate uses that too; the same test puts it within about 1 step in 255, and under 3 for 95% of pixels.
 
@@ -43,11 +43,24 @@ Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps
 
 ## Rover paths
 
-The routes of Curiosity, Perseverance and Zhurong, with a dot and the sol for each stop close up. The first two come from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`) and update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
+The routes of six explorers, with a dot and the sol for each stop close up. Curiosity's and Perseverance's come from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`) and update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
 
 Lines are thinned to within 0.4 m. Distance driven is NASA's figure, and the date of the latest drive is worked out from its sol.
 
-Zhurong's route is final: 1.9 km in Utopia Planitia, at 110 stops up to sol 325 (April 2022). The positions are the mission's own, from the labels of its navigation camera pictures (CNSA/GRAS, CC BY 4.0, [doi:10.6084/m9.figshare.29946872](https://doi.org/10.6084/m9.figshare.29946872)), compiled by [azmth.space](https://azmth.space/mars/data). Their frame is over a kilometre off, so the route was moved, without turning or stretching it, to fit the wheel tracks in HiRISE and then the CTX mosaic; `tools/build_rovers.mjs` says how. The check against the tracks used the trace made by [orrery](https://github.com/chipi/orrery).
+The other four are final and do not update:
+
+| | Route | Source |
+|---|---|---|
+| Opportunity | 45.2 km, 2004 to 2018 | NASA/JPL-Caltech/MER science team, via the Washington University Analyst's Notebook |
+| Spirit | 7.7 km, 2004 to 2010 | the same |
+| Zhurong | 1.9 km, 2021 to 2022 | labels of its navigation camera pictures, CNSA/GRAS, CC BY 4.0, [doi:10.6084/m9.figshare.29946872](https://doi.org/10.6084/m9.figshare.29946872) |
+| Ingenuity | 17 km in 72 flights, 2021 to 2024, dashed | NASA/JPL-Caltech |
+
+All four were compiled by [azmth.space](https://azmth.space/mars/data) (CC BY 4.0). Three did not line up with the CTX mosaic, by 170 m to 1.3 km, so they were moved, without turning or stretching them, until spots where the lander, the rover or its tracks show in HiRISE sat right; `tools/build_rovers.mjs` says how. Those spots come from [orrery](https://github.com/chipi/orrery). Distances are the agencies' odometer figures. Sojourner's 100 m or so beside Pathfinder are left out: too small to see here, and its records do not say which way was north.
+
+## Measuring
+
+The ruler button, or `M`, measures: tap where a line starts and where it ends, and more taps continue it. The card shows its length along the surface, the heights along it and the highest and lowest points; slide along the profile to find a spot on the map. Lines take the shortest way over the globe. Heights come from the same live 200 m blend as the Elevation layer, coarser for long lines, or from the shipped heights (2.6 km) when the server cannot be reached.
 
 ## Names
 
@@ -60,7 +73,7 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 ## Keys
 
-`1` `2` `3` layers, `/` search, arrow keys and `+` `-` move the map, `Esc` closes the card. A place's address, such as `#jezero`, can be bookmarked.
+`1` `2` `3` layers, `/` search, `M` measures, arrow keys and `+` `-` move the map, `Esc` closes the card. A place's address, such as `#jezero`, can be bookmarked.
 
 ## Files
 

@@ -63,19 +63,22 @@
 
   // ---- Live tiles: fetched and reprojected off the main thread
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
+  function draw() {
+    if (geo) return;
+    geo = new Worker(new URL('geo-worker.js', document.baseURI));
+    geo.onmessage = ({ data: { id, bitmap, line, error } }) => {
+      const j = jobs.get(id); jobs.delete(id);
+      if (line) j?.[0](line);
+      else if (bitmap) { if (!j?.[2]) good++; j ? j[0](lend(bitmap)) : bitmap.close(); }
+      else { if (!j?.[2] && ++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
+    };
+    geo.onerror = () => noLive();
+    geo.postMessage({ ramp: RAMP });
+  }
   maplibregl.addProtocol('geo', ({ url }, abort) => new Promise((yes, no) => {
     const hirise = url.startsWith('geo://hirise');
     if (liveOff && !hirise) return no(new Error('live tiles off'));
-    if (!geo) {
-      geo = new Worker(new URL('geo-worker.js', document.baseURI));
-      geo.onmessage = ({ data: { id, bitmap, error } }) => {
-        const j = jobs.get(id); jobs.delete(id);
-        if (bitmap) { if (!j?.[2]) good++; j ? j[0](lend(bitmap)) : bitmap.close(); }
-        else { if (!j?.[2] && ++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
-      };
-      geo.onerror = () => noLive();
-      geo.postMessage({ ramp: RAMP });
-    }
+    draw();
     const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
     jobs.set(id, [yes, no, hirise]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
@@ -133,9 +136,9 @@
     'text-halo-color': kind({ landing: '#0b1f17f0', rover: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
-  const PATHS = ['path-edge', 'path', 'stops', 'sols'], paths = () => KINDS.find(k => k.id === 'rover').on ? 'visible' : 'none';
+  const PATHS = ['path-edge', 'path', 'flight', 'stops', 'sols'], paths = () => KINDS.find(k => k.id === 'rover').on ? 'visible' : 'none';
   const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
-  const over = { ctx: SITES.map(s => [`hirise-${s.id}-live`, s]), color: SITES.filter(s => s.tint).map(s => [`hirise-color-${s.id}-live`, s]) };
+  const over = { ctx: SITES.map(s => [`hirise-${s.id}-live`, s]), color: SITES.filter(s => s.tint).map(s => [`hirise-color-${s.id}-live`, { ...s, from: s.tint.from }]) };
   const OVERLAYS = new Map([...over.ctx, ...over.color]);
   const parts = id => [id, id + '-live', ...(over[id] || []).map(([i]) => i)];
   const style = {
@@ -149,7 +152,9 @@
       names: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
       mark: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
       paths: { type: 'geojson', maxzoom: 18, data: { type: 'FeatureCollection', features: [] } },  // as deep as the map: relief leaves out lines from enlarged tiles
-      stops: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } }
+      stops: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
+      measure: { type: 'geojson', maxzoom: 18, data: { type: 'FeatureCollection', features: [] } },
+      spot: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
@@ -160,11 +165,16 @@
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
       { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
       { id: 'path-edge', type: 'line', source: 'paths', minzoom: 7, layout: { visibility: paths(), 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1f17', 'line-width': by(7, 3, 16, 6.5), 'line-opacity': .6 } },
-      { id: 'path', type: 'line', source: 'paths', minzoom: 7, layout: { visibility: paths(), 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#b8f7d4', 'line-width': by(7, 1.2, 16, 3) } },
+      { id: 'path', type: 'line', source: 'paths', minzoom: 7, filter: ['!', ['get', 'air']], layout: { visibility: paths(), 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#b8f7d4', 'line-width': by(7, 1.2, 16, 3) } },
+      { id: 'flight', type: 'line', source: 'paths', minzoom: 7, filter: ['get', 'air'], layout: { visibility: paths(), 'line-join': 'round' }, paint: { 'line-color': '#ffdf9e', 'line-width': by(7, 1.2, 16, 2.6), 'line-dasharray': [3, 2] } },
+      { id: 'measure-edge', type: 'line', source: 'measure', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0a1722', 'line-width': 6, 'line-opacity': .6 } },
+      { id: 'measure', type: 'line', source: 'measure', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': 2.4 } },
       { id: 'stops', type: 'circle', source: 'stops', minzoom: 14, layout: { visibility: paths() }, paint: { 'circle-radius': by(14, 2, 17, 4.5), 'circle-color': '#0b1f17', 'circle-stroke-color': '#b8f7d4', 'circle-stroke-width': by(14, 1, 17, 2) } },
-      { id: 'sols', type: 'symbol', source: 'stops', minzoom: 14, layout: { visibility: paths(), 'text-field': ['concat', 'Sol ', ['to-string', ['get', 'sol']]], 'text-font': ['Mars Medium'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': .7, 'text-justify': 'auto', 'text-padding': 14 }, paint: { 'text-color': '#b8f7d4', 'text-halo-color': '#0b1f17f0', 'text-halo-width': 1.4 } },
+      { id: 'sols', type: 'symbol', source: 'stops', minzoom: 14, layout: { visibility: paths(), 'text-field': ['get', 'text'], 'text-font': ['Mars Medium'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': .7, 'text-justify': 'auto', 'text-padding': 14 }, paint: { 'text-color': '#b8f7d4', 'text-halo-color': '#0b1f17f0', 'text-halo-width': 1.4 } },
       { id: 'names', type: 'symbol', source: 'names', filter: onNow(), layout: { ...lettering, 'symbol-sort-key': ['get', 'rank'] }, paint: lettered },
-      { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true, 'text-optional': false }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } }
+      { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true, 'text-optional': false }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } },
+      { id: 'measure-ends', type: 'circle', source: 'measure', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#0a1722', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.4 } },
+      { id: 'spot', type: 'circle', source: 'spot', paint: { 'circle-radius': 6, 'circle-color': '#a9d4f5', 'circle-stroke-color': '#0a1722', 'circle-stroke-width': 2 } }
     ]
   };
 
@@ -204,7 +214,7 @@
   // Says when the CTX or Color view has turned into HiRISE.
   let sharp = null;
   function closeNote() {
-    const { lng, lat } = map?.getCenter() || {}, seen = s => s && map.getZoom() > s.from + .5 ? s : null, on = map && seen(near(lng, lat)), color = map && seen(tinted(lng, lat));
+    const { lng, lat } = map?.getCenter() || {}, seen = (s, from) => s && map.getZoom() > from + .5 ? s : null, a = near(lng, lat), b = tinted(lng, lat), on = map && seen(a, a?.from), color = map && seen(b, b?.tint.from);
     const now = `${on?.id} ${color?.id}`; if (now === sharp) return; sharp = now;
     const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
     $('#layer-color small').textContent = color ? color.tint.note : LAYERS.find(l => l.id === 'color').note;
@@ -283,23 +293,29 @@
   }
   setInterval(() => { if (asked) follow(); }, 6e5);
   document.addEventListener('visibilitychange', () => { if (asked) follow(); });
+  const DONE = {                                                    // these no longer move
+    opportunity: 'It drove for 14 years, until a dust storm in June 2018 cut its power.',
+    spirit: 'It got stuck in soft sand in 2009 and fell silent in March 2010.',
+    zhurong: 'It stopped here for the winter in May 2022 and never woke.',
+    ingenuity: 'The first aircraft to fly on another planet. Its rotor blades were damaged on the 72nd flight, in January 2024.'
+  };
   function drive(rovers) {
     const now = rovers.map(r => r.id + r.stamp).join(); if (now === seen) return;
     const first = !seen; seen = now;
     for (const r of rovers) {
       const done = r.stamp === 'final';
-      const site = byId.get(r.id), id = r.id + '-rover', name = r.id[0].toUpperCase() + r.id.slice(1) + ' rover', n = byId.get(id) || {}, xy = r.path.flat();
-      const box = [0, 1].map(i => [Math.min(...xy.map(c => c[i])), Math.max(...xy.map(c => c[i]))]);
-      Object.assign(n, { id, name, key: plain(name), kind: 'rover', type: 'Rover', agency: site?.agency || 'NASA', done, also: 'path traverse drive now', lon: r.lon, lat: r.lat, ele: r.ele, sol: r.sol, date: r.date, driven: r.km, from: Math.max(9, Math.log2(90 * FULL / dist({ lat: box[1][0], lng: box[0][0] }, { lat: box[1][1], lng: box[0][1] }))), rank: -2e5, bounds: [[box[0][0], box[1][0]], [box[0][1], box[1][1]]] });
-      n.origin = done ? 'It stopped here for the winter in May 2022 and never woke. Route: CNSA/GRAS via azmth.space, CC BY 4.0, moved to fit this map.' : `Where the rover stood after its latest drive on NASA’s map. Its path starts at the landing site${site ? `, ${dist({ lat: site.lat, lng: site.lon }, { lat: n.lat, lng: n.lon }).toFixed(1)} km away in a straight line` : ''}.`;
+      const kind = r.flights ? 'helicopter' : 'rover', site = byId.get(r.id), id = `${r.id}-${kind}`, name = `${r.id[0].toUpperCase()}${r.id.slice(1)} ${kind}`, n = byId.get(id) || {}, xy = r.path.flat();
+      const box = [0, 1].map(i => xy.reduce(([a, b], c) => [Math.min(a, c[i]), Math.max(b, c[i])], [Infinity, -Infinity]));
+      Object.assign(n, { id, name, key: plain(name), kind: 'rover', type: r.flights ? 'Helicopter' : 'Rover', agency: r.id === 'zhurong' ? 'CNSA' : 'NASA', done, flights: r.flights, also: 'path traverse drive now', lon: r.lon, lat: r.lat, ele: r.ele, sol: r.sol, date: r.date, driven: r.km, from: Math.max(9, Math.log2(90 * FULL / dist({ lat: box[1][0], lng: box[0][0] }, { lat: box[1][1], lng: box[0][1] }))), rank: -2e5, bounds: [[box[0][0], box[1][0]], [box[0][1], box[1][1]]] });
+      n.origin = done ? `${DONE[r.id] || ''} Route: ${r.id === 'zhurong' ? 'CNSA/GRAS' : 'NASA/JPL-Caltech'} via azmth.space, CC BY 4.0${r.flights ? '' : ', moved to fit this map'}.` : `Where the rover stood after its latest drive on NASA’s map. Its path starts at the landing site${site ? `, ${dist({ lat: site.lat, lng: site.lon }, { lat: n.lat, lng: n.lon }).toFixed(1)} km away in a straight line` : ''}.`;
       n.link = done ? 'https://azmth.space/mars/data' : `https://science.nasa.gov/mission/${r.id === 'curiosity' ? 'msl-curiosity' : 'mars-2020-perseverance'}/location-map/`;
       if (!byId.has(id)) { byId.set(id, n); names.unshift(n); }
     }
     const all = (type, list) => ({ type: 'FeatureCollection', features: list.map(([coordinates, properties = {}]) => ({ type: 'Feature', properties, geometry: { type, coordinates } })) });
-    map.getSource('paths').setData(all('MultiLineString', rovers.map(r => [r.path])));
-    map.getSource('stops').setData(all('Point', rovers.flatMap(r => r.stops.slice(0, -1).map(([x, y, sol]) => [[x, y], { sol }]))));
+    map.getSource('paths').setData(all('MultiLineString', rovers.map(r => [r.path, { air: !!r.flights }])));
+    map.getSource('stops').setData(all('Point', rovers.flatMap(r => r.stops.slice(0, -1).map(([x, y, i]) => [[x, y], { text: `${r.flights ? 'Flight' : 'Sol'} ${i}` }]))));
     label(); count();
-    if (chosen) { if (hits.hidden) choose(chosen); } else if (first && location.hash.endsWith('-rover')) fromHash(saved.view?.n);
+    if (chosen) { if (hits.hidden) choose(chosen); } else if (first && /-(rover|helicopter)$/.test(location.hash)) fromHash(saved.view?.n);
   }
 
   // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now.
@@ -373,8 +389,8 @@
     map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole(), n: chosen?.id } }); if (!pointer) readout(map.getCenter()); });
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
     const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
-    map.on('mousemove', e => { map.getCanvas().style.cursor = hit(e.point) ? 'pointer' : ''; });
-    map.on('click', e => { const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); if (small.matches) openNames(false); });
+    map.on('mousemove', e => { map.getCanvas().style.cursor = measuring ? 'crosshair' : hit(e.point) ? 'pointer' : ''; });
+    map.on('click', e => { if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); if (small.matches) openNames(false); });
     calm(); boxes(); drawScale(); compass();
   }
   // MapLibre works out the place under every finger and pointer move, which in relief waits for the graphics chip each time.
@@ -491,6 +507,7 @@
   // ---- Card
   const card = $('#card');
   function choose(n, fly) {
+    if (measuring && n) measure(false);
     chosen = n; card.hidden = !n;
     const ring = n ? outline(n) : [];
     map.getSource('mark')?.setData({ type: 'FeatureCollection', features: ring.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : [] });
@@ -500,7 +517,7 @@
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
     const facts = n.kind === 'rover'
-      ? `<div><dt>Driven</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>${n.done ? 'Last recorded' : 'Latest drive'}</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Sol</dt><dd>${n.sol.toLocaleString('en')}</dd></div>`
+      ? `<div><dt>${n.flights ? 'Flown' : 'Driven'}</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>${n.flights ? 'Last flight' : n.done ? 'Last recorded' : 'Latest drive'}</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>${n.flights ? 'Flights' : 'Sol'}</dt><dd>${(n.flights || n.sol).toLocaleString('en')}</dd></div>`
       : n.kind === 'landing'
       ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
@@ -515,6 +532,99 @@
     card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
     if (n.kind !== 'rover') height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
+  }
+  // ---- Measure: taps make a line, the card shows its length and the heights along it
+  const legs = [], STEPS = 360, far = km => km < 1 ? `${Math.round(km * 1000)} m` : km < 100 ? `${km.toFixed(km < 10 ? 2 : 1)} km` : `${Math.round(km).toLocaleString('en')} km`;
+  let measuring = false, sum = 0;
+  function measure(on) {
+    if (!map?.getSource('measure')) return;
+    if (on) choose(null);
+    measuring = on; legs.length = 0; $('#measure').setAttribute('aria-pressed', on);
+    map.doubleClickZoom[on ? 'disable' : 'enable']();                // quick taps are two points, not a zoom
+    if (on) openNames(false);
+    drawn();
+    if (!on) card.hidden = !chosen;
+  }
+  $('#measure').onclick = () => measure(!measuring);
+  function tap(e) {
+    if (map.transform.isPointOnMapSurface?.(e.point) === false) return;  // beside the globe
+    const p = { lng: e.lngLat.lng, lat: clamp(e.lngLat.lat, -85, 85) };
+    if (legs.length && dist(legs.at(-1), p) < 1e-3) return;          // the same spot again
+    legs.push(p); drawn();
+  }
+  // Points along the line, evenly spaced on the shortest way over the globe: [lng, lat, km from the start]
+  function course() {
+    const total = legs.slice(1).reduce((s, b, i) => s + dist(legs[i], b), 0), out = [];
+    const ball = p => [Math.cos(p.lat * rad) * Math.cos(p.lng * rad), Math.cos(p.lat * rad) * Math.sin(p.lng * rad), Math.sin(p.lat * rad)];
+    let gone = 0;
+    legs.forEach((b, i) => {
+      if (!i) return void out.push([b.lng, b.lat, 0]);
+      const a = legs[i - 1], d = dist(a, b), w = d / R, n = clamp(Math.ceil(STEPS * d / (total || 1)), 1, STEPS), A = ball(a), B = ball(b);
+      for (let k = 1; k <= n; k++) {
+        const f = k / n, p = w < 1e-6 ? 1 - f : Math.sin((1 - f) * w) / Math.sin(w), q = w < 1e-6 ? f : Math.sin(f * w) / Math.sin(w), [x, y, z] = A.map((v, c) => v * p + B[c] * q);
+        let lng = Math.atan2(y, x) / rad; lng += Math.round((out.at(-1)[0] - lng) / 360) * 360;   // no jump at 180 degrees
+        out.push([lng, Math.atan2(z, Math.hypot(x, y)) / rad, gone + d * f]);
+      }
+      gone += d;
+    });
+    return out;
+  }
+  // Heights along it, from the live 200 m grid at the level that suits the spacing, else from the shipped tiles.
+  async function heights(line, step) {
+    const grid = 180 * rad * R / 512;                                 // km between heights at level 0
+    if (!liveOff) try {
+      const { url: base, depth } = LAYERS.find(l => l.id === 'elevation').live, z = clamp(Math.ceil(Math.log2(grid / step)), 0, depth);
+      draw();
+      const h = await new Promise((yes, no) => { const id = ++job; jobs.set(id, [yes, no, true]); setTimeout(() => { if (jobs.delete(id)) no(new Error('slow')); }, 15000); geo.postMessage({ id, z, base, points: line.map(([x, y]) => [x, y]) }); });
+      if (h.every(Number.isFinite)) return [h, grid / 2 ** z];
+    } catch (e) { console.warn('Shipped heights instead:', e.message); }
+    const z = clamp(Math.ceil(Math.log2(FULL * 2 / step)), 2, DEM);
+    return [await Promise.all(line.map(([x, y]) => height(x, y, z))), FULL * 2 / 2 ** z];
+  }
+  function drawn() {
+    const line = course(), km = line.at(-1)?.[2] || 0, t = ++sum, one = (type, coordinates) => ({ type: 'Feature', properties: {}, geometry: { type, coordinates } }), all = features => ({ type: 'FeatureCollection', features });
+    map.getSource('measure').setData(all([...(line.length > 1 ? [one('LineString', line.map(([x, y]) => [x, y]))] : []), ...legs.map(p => one('Point', [p.lng, p.lat]))]));
+    map.getSource('spot').setData(all([]));
+    if (!measuring) return;
+    const ready = km > 0;
+    card.hidden = false;
+    card.innerHTML = `<button class="x" type="button" aria-label="Stop measuring"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <p class="type">Measure</p><h2>${ready ? far(km) : legs.length ? 'Tap the end' : 'Tap the start'}</h2>
+      ${ready ? '<svg class="graph" viewBox="0 0 320 120" role="img" aria-label="Heights along the line"></svg><p class="probe">Reading heights…</p><dl></dl>' : `<p class="origin">${legs.length ? 'More taps after that continue the line.' : 'Then tap where the line should end.'}</p>`}
+      <footer><button type="button" class="undo">Undo</button><button type="button" class="clear">Start over</button></footer>`;
+    card.querySelector('footer').hidden = !legs.length;
+    card.querySelector('.x').onclick = () => measure(false);
+    card.querySelector('.undo').onclick = () => { legs.pop(); drawn(); };
+    card.querySelector('.clear').onclick = () => { legs.length = 0; drawn(); };
+    if (!ready) return;
+    const probe = card.querySelector('.probe');
+    heights(line, km / STEPS).then(([h, grid]) => { if (t === sum && measuring) graph(line, km, h, grid); }).catch(e => { console.warn('No profile:', e.message); if (t === sum) probe.textContent = 'Heights are not available.'; });
+  }
+  function graph(line, km, h, grid) {
+    const svg = card.querySelector('.graph'), probe = card.querySelector('.probe'), top = 8, foot = 98, left = 46, wide = 320 - left - 2;
+    const high = h.reduce((b, v, i) => v > h[b] ? i : b, 0), low = h.reduce((b, v, i) => v < h[b] ? i : b, 0), room = Math.max(h[high] - h[low], 20) * .06, a = h[low] - room, b = h[high] + room;
+    const X = i => left + line[i][2] / km * wide, Y = v => foot - (v - a) / (b - a) * (foot - top);
+    const e = 10 ** Math.floor(Math.log10((b - a) / 2)), step = [5, 2, 1].map(k => k * e).find(s => (b - a) / s >= 2) || e, marks = [];
+    for (let v = Math.ceil(a / step) * step; v <= b; v += step) marks.push(v);
+    const say = v => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('en')}`, shape = Array.from(h, (v, i) => `${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
+    let gone = 0; const turns = legs.slice(1, -1).map((p, i) => left + (gone += dist(legs[i], p)) / km * wide);
+    svg.innerHTML = marks.map(v => `<path class="grid" d="M${left} ${Y(v).toFixed(1)}H318"/><text x="${left - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${say(v)}</text>`).join('')
+      + turns.map(x => `<path class="turn" d="M${x.toFixed(1)} ${top}V${foot}"/>`).join('')
+      + `<path class="fall" d="M${left} ${foot}L${shape}L318 ${foot}Z"/><path class="rise" d="M${shape}"/><text x="${left}" y="115">0</text><text x="318" y="115" text-anchor="end">${far(km)}</text><g class="now-at" visibility="hidden"><path class="at" d="M0 ${top}V${foot}"/><circle r="3.500"/></g>`;
+    const taller = (foot - top) / ((b - a) / 1000) / (wide / km), rest = `Heights in metres, every ${far(Math.max(grid, km / STEPS))}${taller >= 1.5 ? `, drawn ${taller < 10 ? taller.toFixed(1) : Math.round(taller).toLocaleString('en')} times too tall` : ''}.`;
+    probe.textContent = rest;
+    card.querySelector('dl').innerHTML = [['Start', h[0]], ['End', h[h.length - 1]], ['Highest', h[high]], ['Lowest', h[low]]].map(([k, v]) => `<div><dt>${k}</dt><dd>${metres(v)}</dd></div>`).join('');
+    const at = svg.querySelector('.now-at'), spot = map.getSource('spot');
+    const slide = ev => {
+      const box = svg.getBoundingClientRect(), want = clamp(((ev.clientX - box.left) / box.width * 320 - left) / wide, 0, 1) * km;
+      let i = 0; while (i < line.length - 1 && line[i + 1][2] <= want) i++;
+      if (i < line.length - 1 && want - line[i][2] > line[i + 1][2] - want) i++;
+      at.setAttribute('visibility', 'visible'); at.setAttribute('transform', `translate(${X(i)} 0)`); at.lastChild.setAttribute('cy', Y(h[i]));
+      probe.textContent = `${metres(h[i])} at ${far(line[i][2])}`;
+      spot.setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: line[i].slice(0, 2) } });
+    };
+    svg.onpointerdown = svg.onpointermove = slide;
+    svg.onpointerleave = () => { at.setAttribute('visibility', 'hidden'); probe.textContent = rest; spot.setData({ type: 'FeatureCollection', features: [] }); };
   }
   function visit(n, close) {
     const pad = room(); led = true;
@@ -555,7 +665,7 @@
     hits.scrollTop = 0; mark(); openHits(true);
   }
   function mark() { hits.querySelectorAll('[role=option]').forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); }); if (found.length) q.setAttribute('aria-activedescendant', 'hit-' + at); else q.removeAttribute('aria-activedescendant'); }
-  function openHits(on) { hits.hidden = !on; q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen; } }
+  function openHits(on) { hits.hidden = !on; q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen && !measuring; } }
   function take(n) { if (!n || !map) return; q.value = ''; q.blur(); openHits(false); choose(n, true); }
   q.addEventListener('focus', () => names.length && search());
   q.addEventListener('input', search);
@@ -571,6 +681,6 @@
   addEventListener('keydown', e => {
     if (e.target.matches('input[type=search]') || e.metaKey || e.ctrlKey || e.altKey) return;
     const l = LAYERS.find(l => l.key === e.key);
-    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'Escape' && map) choose(null);
+    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'm' && map) measure(!measuring); else if (e.key === 'Escape' && map) measuring ? measure(false) : choose(null);
   });
 }

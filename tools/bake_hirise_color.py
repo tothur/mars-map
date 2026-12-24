@@ -267,7 +267,7 @@ if __name__=='__main__':
 
     # ---- Tiles
     LO,HI=np.log(SITE['low']),np.log(SITE['high']); O=f'{PUBLIC}/tiles/{NAME}'; c=np.where(np.isfinite(c),c,M0).astype(np.float32); cov=cov.astype(np.float32)
-    for L in(13,12,11):
+    for L in(13,12,11,10,9,8):
         k=2**(13-L); x0,y0=X0//256//k*k,Y0//256//k*k; px,py=X0-x0*256,Y0-y0*256; n=256*k
         Hh=-(-(py+c.shape[0])//n)*n; Ww=-(-(px+c.shape[1])//n)*n
         C=np.pad(c,((py,Hh-py-c.shape[0]),(px,Ww-px-c.shape[1])),mode='edge'); V=np.pad(cov,((py,Hh-py-c.shape[0]),(px,Ww-px-c.shape[1])))
