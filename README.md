@@ -41,6 +41,12 @@ Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps
 
 17 spacecraft that reached the surface, in `public/data/landings.json`. Green pins landed and worked; red, hollow pins were lost or fell silent at once. Each pin marks where the spacecraft came down, not where a rover is now. Mars 2, Mars 3, Mars 6, Mars Polar Lander and Deep Space 2 were never confirmed in images, so their positions are approximate. Positions follow the ODE (Washington University), NASA GISS Mars24, NSSDC and mission publications.
 
+## Rover paths
+
+The routes of Curiosity and Perseverance, with a dot and the sol for each stop close up, from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`). They update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
+
+Lines are thinned to within 0.4 m. Distance driven is NASA's figure, and the date of the latest drive is worked out from its sol.
+
 ## Names
 
 2,054 features from the USGS Gazetteer of Planetary Nomenclature. Regions, craters and valleys are on; mountains, albedo areas and other landforms can be switched on.
@@ -56,7 +62,7 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 ## Files
 
-- `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/glass.js` refraction (Chromium only, other browsers get a blur)
+- `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/rover-worker.js` fetches the rover paths; `public/glass.js` refraction (Chromium only, other browsers get a blur)
 - `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
 - `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp)
 - `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites

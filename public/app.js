@@ -8,7 +8,7 @@
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   const KINDS = [
-    { id: 'landing', name: 'Landing sites', on: true },
+    { id: 'landing', name: 'Landing sites', on: true }, { id: 'rover', name: 'Rover paths', on: true },
     { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true },
     { id: 'mountain', name: 'Mountains', on: false }, { id: 'albedo', name: 'Albedo areas', on: false }, { id: 'other', name: 'Other', on: false }
   ];
@@ -27,7 +27,7 @@
     g.drawImage(b, 0, 0); site.real = g.getImageData(0, 0, b.width, b.height);
   }).catch(e => console.warn('No HiRISE:', e.message))));
   const DEEP = 14;                                                // closest zoom, except where there is HiRISE
-  const STARTERS = ['perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
+  const STARTERS = ['perseverance-rover', 'curiosity-rover', 'perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
 
   // ---- What this viewer had open last time
   const KEY = 'mars-map';
@@ -113,9 +113,10 @@
   const kind = (cases, other) => ['match', ['get', 'kind'], ...Object.entries(cases).flat(), other];
   let chosen = null;
   // One layer for every name, so the most important one wins wherever two would overlap.
+  const beside = ['literal', ['left', [.8, 0], 'right', [-.8, 0], 'top', [0, .7], 'bottom', [0, -.7]]];
   const lettering = {
     'text-field': ['case', ['==', ['get', 'kind'], 'region'], ['upcase', ['get', 'name']], ['get', 'name']],
-    'text-font': kind({ landing: ['literal', ['Mars Semibold']], region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
+    'text-font': kind({ landing: ['literal', ['Mars Semibold']], rover: ['literal', ['Mars Semibold']], region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
     'text-size': by(
       1, kind({ region: km(300, 11, 4000, 14), valley: km(300, 12, 3000, 16) }, 12),
       4, kind({ region: km(300, 13, 4000, 20), valley: km(200, 13, 3000, 20), crater: km(20, 12, 400, 15) }, 13),
@@ -124,14 +125,15 @@
     'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 3,
     // Landing sites are a pin with the name beside it, on whichever side has room; every other name sits on its feature,
     // except that a crater with a lander in it may step aside for the lander's name.
-    'icon-image': kind({ landing: ['get', 'pin'] }, ''), 'icon-allow-overlap': true, 'text-optional': true, 'text-justify': 'auto',
-    'text-variable-anchor-offset': kind({ landing: ['literal', ['left', [.8, 0], 'right', [-.8, 0], 'top', [0, .7], 'bottom', [0, -.7]]] }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
+    'icon-image': kind({ landing: ['get', 'pin'], rover: ['get', 'pin'] }, ''), 'icon-allow-overlap': true, 'text-optional': true, 'text-justify': 'auto',
+    'text-variable-anchor-offset': kind({ landing: beside, rover: beside }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
   };
   const lettered = {
-    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', '#b8f7d4'], valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
-    'text-halo-color': kind({ landing: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
+    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', '#b8f7d4'], rover: '#fff', valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
+    'text-halo-color': kind({ landing: '#0b1f17f0', rover: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
+  const PATHS = ['path-edge', 'path', 'stops', 'sols'], paths = () => KINDS.find(k => k.id === 'rover').on ? 'visible' : 'none';
   const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
   const over = { ctx: SITES.map(s => [`hirise-${s.id}-live`, s]), color: SITES.filter(s => s.tint).map(s => [`hirise-color-${s.id}-live`, s]) };
   const OVERLAYS = new Map([...over.ctx, ...over.color]);
@@ -145,7 +147,9 @@
       ...Object.fromEntries([...OVERLAYS].map(([i, s]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: s.from, maxzoom: s.depth + 1, bounds: i.startsWith('hirise-color') ? s.tint.bounds : s.bounds }])),
       dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
       names: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
-      mark: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } }
+      mark: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
+      paths: { type: 'geojson', maxzoom: 18, data: { type: 'FeatureCollection', features: [] } },  // as deep as the map: relief leaves out lines from enlarged tiles
+      stops: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
@@ -155,6 +159,10 @@
       }))),
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
       { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
+      { id: 'path-edge', type: 'line', source: 'paths', minzoom: 7, layout: { visibility: paths(), 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1f17', 'line-width': by(7, 3, 16, 6.5), 'line-opacity': .6 } },
+      { id: 'path', type: 'line', source: 'paths', minzoom: 7, layout: { visibility: paths(), 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#b8f7d4', 'line-width': by(7, 1.2, 16, 3) } },
+      { id: 'stops', type: 'circle', source: 'stops', minzoom: 14, layout: { visibility: paths() }, paint: { 'circle-radius': by(14, 2, 17, 4.5), 'circle-color': '#0b1f17', 'circle-stroke-color': '#b8f7d4', 'circle-stroke-width': by(14, 1, 17, 2) } },
+      { id: 'sols', type: 'symbol', source: 'stops', minzoom: 14, layout: { visibility: paths(), 'text-field': ['concat', 'Sol ', ['to-string', ['get', 'sol']]], 'text-font': ['Mars Medium'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': .7, 'text-justify': 'auto', 'text-padding': 14 }, paint: { 'text-color': '#b8f7d4', 'text-halo-color': '#0b1f17f0', 'text-halo-width': 1.4 } },
       { id: 'names', type: 'symbol', source: 'names', filter: onNow(), layout: { ...lettering, 'symbol-sort-key': ['get', 'rank'] }, paint: lettered },
       { id: 'chosen', type: 'symbol', source: 'names', filter: ['==', ['get', 'id'], ''], layout: { ...lettering, 'text-allow-overlap': true, 'text-optional': false }, paint: { ...lettered, 'text-color': '#fff', 'text-halo-width': 2 } }
     ]
@@ -213,7 +221,7 @@
   const setKind = (id, on) => {
     KINDS.find(k => k.id === id).on = on; $('#kind-' + id).checked = on;
     keep({ kinds: Object.fromEntries(KINDS.map(k => [k.id, k.on])) });
-    if (map?.getLayer('names')) map.setFilter('names', onNow());
+    if (map?.getLayer('names')) { map.setFilter('names', onNow()); if (id === 'rover') PATHS.forEach(p => map.setLayoutProperty(p, 'visibility', paths())); }
   };
   $('#kinds').addEventListener('change', e => setKind(e.target.id.slice(5), e.target.checked));
   const panel = $('#names'), small = matchMedia('(max-width:600px),(max-height:700px)');
@@ -253,15 +261,51 @@
       n.from = clamp(+Math.log2(need * FULL / (n.km || (n.kind === 'albedo' ? 900 : 60))).toFixed(2), 0, 8);
       n.rank = -(n.km || 60) * { region: 1.8, crater: 1.5, valley: 1.1, mountain: 2, albedo: .5, other: .5 }[n.kind];
     }
-    q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
-    KINDS.forEach(k => { $(`#kind-${k.id}`).previousElementSibling.textContent = names.filter(n => n.kind === k.id).length.toLocaleString('en'); });
-    start();
+    count(); start();
   }).catch(e => { console.error(e); fail('The map data did not load. Check the connection and reload.'); });
 
-  // Solid pin: it landed and worked. Hollow pin: it was lost.
-  function pin(ok) {
+  function count() {
+    q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
+    KINDS.forEach(k => { $(`#kind-${k.id}`).previousElementSibling.textContent = (names.filter(n => n.kind === k.id).length || '').toLocaleString('en'); });
+  }
+  const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' ? 'rover' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
+
+  // ---- Rover paths: rover-worker.js brings the copy at hand, then a newer one from NASA if the rover has moved.
+  // Asked when the map opens, every hour while it stays open, and on coming back to it.
+  let asker, asked = 0, seen = '';
+  function follow() {
+    if (asker || document.hidden || Date.now() - asked < 35e5) return;
+    asked = Date.now(); asker = new Worker(new URL('rover-worker.js', document.baseURI));
+    const end = failed => { asker.terminate(); asker = null; if (failed) asked -= 30e5; };      // after a failure, again in ten minutes
+    asker.onmessage = ({ data }) => { if (data.rovers) drive(data.rovers); if (data.done) end(data.failed); };
+    asker.onerror = e => { console.warn('No rover paths:', e.message); end(true); };
+    asker.postMessage({ shipped: new URL('data/rovers.json', document.baseURI).href });
+  }
+  setInterval(() => { if (asked) follow(); }, 6e5);
+  document.addEventListener('visibilitychange', () => { if (asked) follow(); });
+  function drive(rovers) {
+    const now = rovers.map(r => r.id + r.stamp).join(); if (now === seen) return;
+    const first = !seen; seen = now;
+    for (const r of rovers) {
+      const site = byId.get(r.id), id = r.id + '-rover', name = r.id[0].toUpperCase() + r.id.slice(1) + ' rover', n = byId.get(id) || {}, xy = r.path.flat();
+      const box = [0, 1].map(i => [Math.min(...xy.map(c => c[i])), Math.max(...xy.map(c => c[i]))]);
+      Object.assign(n, { id, name, key: plain(name), kind: 'rover', type: 'Rover', agency: 'NASA', also: 'path traverse drive now', lon: r.lon, lat: r.lat, ele: r.ele, sol: r.sol, date: r.date, driven: r.km, from: 9, rank: -2e5, bounds: [[box[0][0], box[1][0]], [box[0][1], box[1][1]]] });
+      n.origin = `Where the rover stood after its latest drive on NASA’s map. Its path starts at the landing site${site ? `, ${dist({ lat: site.lat, lng: site.lon }, { lat: n.lat, lng: n.lon }).toFixed(1)} km away in a straight line` : ''}.`;
+      n.link = `https://science.nasa.gov/mission/${r.id === 'curiosity' ? 'msl-curiosity' : 'mars-2020-perseverance'}/location-map/`;
+      if (!byId.has(id)) { byId.set(id, n); names.unshift(n); }
+    }
+    const all = (type, list) => ({ type: 'FeatureCollection', features: list.map(([coordinates, properties = {}]) => ({ type: 'Feature', properties, geometry: { type, coordinates } })) });
+    map.getSource('paths').setData(all('MultiLineString', rovers.map(r => [r.path])));
+    map.getSource('stops').setData(all('Point', rovers.flatMap(r => r.stops.slice(0, -1).map(([x, y, sol]) => [[x, y], { sol }]))));
+    label(); count();
+    if (chosen) { if (hits.hidden) choose(chosen); } else if (first && location.hash.endsWith('-rover')) fromHash(saved.view?.n);
+  }
+
+  // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now.
+  function pin(ok, rover) {
     const g = Object.assign(document.createElement('canvas'), { width: 54, height: 54 }).getContext('2d'), dot = (r, c) => { g.fillStyle = c; g.beginPath(); g.arc(27, 27, r, 0, 7); g.fill(); };
     g.shadowColor = '#000c'; g.shadowBlur = 7; dot(18, '#0b1f17'); g.shadowBlur = 0;
+    if (rover) { dot(16, '#fff'); dot(10, '#1f9d63'); return g.getImageData(0, 0, 54, 54); }
     dot(15, ok ? '#b8f7d4' : '#ffa88e'); dot(10, '#0b1f17'); if (ok) dot(6.5, '#fff');
     return g.getImageData(0, 0, 54, 54);
   }
@@ -314,11 +358,12 @@
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
       for (const ok of [true, false]) map.addImage(ok ? 'landed' : 'lost', pin(ok), { pixelRatio: 3 });
-      map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
+      map.addImage('rover', pin(true, true), { pixelRatio: 3 });
+      label();
       paintLayers();
       if (saved.relief) setRelief(true);
       if (!fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && v?.n) && !v) keep({});
-      map.once('idle', () => { fail(''); root.dataset.ready = ''; settled = true; readout(map.getCenter()); offline(); setTimeout(() => keep({ opening: false }), 4000); });
+      map.once('idle', () => { fail(''); root.dataset.ready = ''; settled = true; readout(map.getCenter()); offline(); follow(); setTimeout(() => keep({ opening: false }), 4000); });
     });
     map.on('render', orb);
     map.on('move', () => { drawScale(); compass(); closeNote(); const { lng, lat } = map.getCenter(), s = near(lng, lat); if (s && map.getMaxZoom() < s.closest) map.setMaxZoom(s.closest); });
@@ -453,23 +498,38 @@
     if (!n) { if (led) { led = false; map.easeTo({ padding: edges(), duration: quiet ? 0 : 500 }); } return; }
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
-    const facts = n.kind === 'landing'
+    const facts = n.kind === 'rover'
+      ? `<div><dt>Driven</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>Latest drive</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Sol</dt><dd>${n.sol.toLocaleString('en')}</dd></div>`
+      : n.kind === 'landing'
       ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}</p>
+      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}</p>
       <dl>${facts}</dl>
-      <footer><button type="button" class="go">Zoom to</button>${near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
+      <footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
-    card.querySelector('.go').onclick = () => visit(n);
+    card.querySelector('.go').onclick = () => visit(n, n.kind === 'rover' && (near(n.lon, n.lat) ? 16 : DEEP));
+    card.querySelector('.all')?.addEventListener('click', () => visit(n));
+    card.querySelector('.now')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
     card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
-    height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
+    if (n.kind !== 'rover') height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
   }
   function visit(n, close) {
     const pad = room(); led = true;
     const px = Math.min(innerWidth * .42, innerHeight * .42, (innerHeight - pad.top - pad.bottom) * .9), lat = clamp(n.lat, -84, 84);
-    if (close) map.setMaxZoom(near(n.lon, n.lat).closest);
+    if (close) map.setMaxZoom(near(n.lon, n.lat)?.closest || DEEP);
+    if (n.bounds && !close) {                                       // a rover's whole path, in the space nothing covers
+      const [[w, s], [e, t]] = n.bounds, up = v => Math.asinh(Math.tan(v * rad)) / 2 / Math.PI, free = { ...pad, bottom: Math.max(pad.bottom, innerHeight - $('#dock').getBoundingClientRect().top) };
+      if (innerWidth > 1000) { free.left = Math.max(free.left, card.getBoundingClientRect().right); free.right = innerWidth - panel.getBoundingClientRect().left; }
+      else {
+        const [tools, read] = ['#tools', '#read'].map(i => $(i).getBoundingClientRect());
+        if (tools.width && innerHeight > 480) free.right = Math.max(free.right, innerWidth - tools.left);
+        if (read.width && innerWidth <= 600) free.bottom = Math.max(free.bottom, innerHeight - read.top);
+      }
+      const fits = .84 * Math.min((innerWidth - free.left - free.right) / ((e - w) / 360), (innerHeight - free.top - free.bottom) / (up(t) - up(s))) / 512;
+      return map.flyTo({ center: [(w + e) / 2, (s + t) / 2], zoom: clamp(Math.log2(fits), 6, 13), speed: 1.1, maxDuration: 4500, padding: free });
+    }
     const zoom = close || clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
     map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: pad });
   }

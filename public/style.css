@@ -49,6 +49,7 @@ claude-share{display:contents}
 #card .origin{margin:12px 0 16px;color:var(--ink);max-height:7em;overflow-y:auto}
 #card dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0}
 #card dd i{display:none;font-style:normal}#card dt{font-size:13px;color:var(--soft)}#card dd{margin:0;font-size:17px;font-variant-numeric:tabular-nums}
+#card .now{color:var(--dusk);text-decoration:underline;text-underline-offset:3px}
 #card footer{display:flex;gap:10px;margin-top:18px}
 #card footer>*{flex:1;display:grid;place-items:center;min-height:44px;border-radius:22px;text-decoration:none;color:var(--ink);background:#ffffff24}
 #card footer>:first-child{background:var(--dusk);color:#0c1c29}
@@ -64,7 +65,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #kinds input::after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:linear-gradient(#fff,#e9dcd3);box-shadow:0 1px 4px #0007;transition:translate .25s cubic-bezier(.3,1.5,.6,1)}
 #kinds input:checked{background:var(--dusk)}#kinds input:checked::after{translate:14px}
 
-#tools{position:fixed;right:var(--right);top:max(50% - 25px,var(--t) + 344px);display:grid;padding:4px;border-radius:28px}
+#tools{position:fixed;right:var(--right);top:max(50% - 25px,var(--t) + 384px);display:grid;padding:4px;border-radius:28px}
 #tools button{width:46px;height:46px;border-radius:50%;display:grid;place-items:center}
 #tools button:hover{background:#ffffff1f}#tools [aria-pressed=true]{background:var(--dusk);color:#0c1c29}
 
