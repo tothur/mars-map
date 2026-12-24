@@ -15,12 +15,13 @@
   const TYPES = { Terra: 'Highland region', Planitia: 'Plain', Planum: 'Plateau', Vastitas: 'Lowland region', Palus: 'Small plain', Chaos: 'Chaos terrain', Crater: 'Crater', Vallis: 'Valley', Chasma: 'Canyon', Fossa: 'Trough', Labyrinthus: 'Valley network', Mons: 'Mountain', Tholus: 'Domed mountain', Patera: 'Volcanic crater', Albedo: 'Albedo area', Catena: 'Crater chain', Cavus: 'Hollow', Collis: 'Hills', Dorsum: 'Ridge', Fluctus: 'Flow terrain', Labes: 'Landslide', Lingula: 'Plateau lobe', Macula: 'Dark spot', Mensa: 'Mesa', Rupes: 'Scarp', Scopulus: 'Irregular scarp', Serpens: 'Sinuous ridge', Sulcus: 'Furrows', Unda: 'Dunes' };
   const typeOf = n => n.agency ? `${n.type}, ${n.agency}` : TYPES[n.type] || n.type;
   const CLOSE = window.CLOSEUP, { mask } = CLOSE || {};
-  let real;                                                        // the mask's pixels, once loaded: green where there is HiRISE
-  const near = (lng, lat) => {
+  let real;                                                        // the mask's pixels, once loaded: green where there is HiRISE, blue where it has color
+  const near = (lng, lat, channel = 1) => {
     if (!real) return false;
     const x = Math.floor((lng + 180) / 360 * mask.cells) - mask.x, y = Math.floor((90 - lat) / 360 * mask.cells) - mask.y;
-    return x >= 0 && y >= 0 && x < real.width && y < real.height && real.data[(y * real.width + x) * 4 + 1] > 0;
+    return x >= 0 && y >= 0 && x < real.width && y < real.height && real.data[(y * real.width + x) * 4 + channel] > 0;
   };
+  const tinted = (lng, lat) => !!CLOSE?.tint && near(lng, lat, 2);
   const covered = mask && fetch(new URL(mask.url, document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(createImageBitmap).then(b => {
     const g = Object.assign(document.createElement('canvas'), { width: b.width, height: b.height }).getContext('2d');
     g.drawImage(b, 0, 0); real = g.getImageData(0, 0, b.width, b.height);
@@ -60,7 +61,7 @@
   // ---- Live tiles: fetched and reprojected off the main thread
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
   maplibregl.addProtocol('geo', ({ url }, abort) => new Promise((yes, no) => {
-    const hirise = url.startsWith('geo://hirise/');
+    const hirise = url.startsWith('geo://hirise');
     if (liveOff && !hirise) return no(new Error('live tiles off'));
     if (!geo) {
       geo = new Worker(new URL('geo-worker.js', document.baseURI));
@@ -75,7 +76,7 @@
     const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
     jobs.set(id, [yes, no, hirise]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
-    if (hirise) return geo.postMessage({ id, z, x, y, close: CLOSE });
+    if (hirise) return geo.postMessage({ id, z, x, y, close: { ...CLOSE, tint: layerId === 'hirise-color' && CLOSE.tint } });
     const { url: base, heights } = LAYERS.find(l => l.id === layerId).live;
     geo.postMessage({ id, z, x, y, base, heights });
   }));
@@ -86,6 +87,7 @@
       if (map?.getLayer(l.id + '-live')) { map.removeLayer(l.id + '-live'); map.removeSource(l.id + '-live'); }
       l.note = l.baked; $(`#layer-${l.id} small`).textContent = l.note;
     }
+    sharp = null; closeNote();
   }
 
   // ---- Heights under a point, bilinear, metres
@@ -132,23 +134,24 @@
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
   const rasters = LAYERS.map(l => l.id).reverse();                 // CTX at the bottom, elevation on top
-  const parts = id => [id, id + '-live', ...(id === 'ctx' ? ['hirise-live'] : [])];
+  const OVER = { ...(CLOSE && { ctx: 'hirise-live' }), ...(CLOSE?.tint && { color: 'hirise-color-live' }) }, isOver = i => Object.values(OVER).includes(i);
+  const parts = id => [id, id + '-live', ...(OVER[id] ? [OVER[id]] : [])];
   const style = {
     version: 8,
     projection: { type: saved.flat ? 'mercator' : 'globe' },
     sources: {
       ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: l.shipped }])),
       ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
-      ...(CLOSE ? { 'hirise-live': { type: 'raster', tiles: ['geo://hirise/{z}/{x}/{y}'], tileSize: 256, minzoom: CLOSE.from, maxzoom: CLOSE.depth + 1, bounds: CLOSE.bounds } } : {}),
+      ...Object.fromEntries(Object.entries(OVER).map(([l, i]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: CLOSE.from, maxzoom: CLOSE.depth + 1, bounds: l === 'color' ? CLOSE.tint.bounds : CLOSE.bounds }])),
       dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
       names: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       mark: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': '#4a2a1e' } },
-      ...rasters.flatMap(id => parts(id).filter(s => s === id || (s === 'hirise-live' ? CLOSE : LAYERS.find(l => l.id === id).live)).map(s => ({
-        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: s === 'hirise-live' ? CLOSE.from : LAYERS.find(l => l.id === id).shipped - .5 }), layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': id === 'color' ? .3 : 0 }
+      ...rasters.flatMap(id => parts(id).filter(s => s === id || (isOver(s) || LAYERS.find(l => l.id === id).live)).map(s => ({
+        id: s, type: 'raster', source: s, ...(s === id ? {} : { minzoom: isOver(s) ? CLOSE.from : LAYERS.find(l => l.id === id).shipped - .5 }), layout: { visibility: 'none' },
+        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: quiet ? 0 : 450 }, 'raster-fade-duration': quiet ? 0 : 250, 'raster-contrast': { ctx: .22, color: .08 }[id] || 0, 'raster-saturation': s === 'hirise-color-live' ? .1 : id === 'color' ? .3 : 0 }
       }))),
       { id: 'mark-glow', type: 'line', source: 'mark', paint: { 'line-color': '#0a1722', 'line-width': 5, 'line-opacity': .5, 'line-blur': 3 } },
       { id: 'mark', type: 'line', source: 'mark', paint: { 'line-color': '#a9d4f5', 'line-width': 1.8 } },
@@ -169,7 +172,7 @@
   const show = (id, op) => parts(id).forEach(i => {
     if (!map.getLayer(i)) return;
     if (op) map.setLayoutProperty(i, 'visibility', 'visible');
-    map.setPaintProperty(i, 'raster-opacity', i === 'hirise-live' && op ? by(CLOSE.from, 0, CLOSE.from + .7, op) : op);
+    map.setPaintProperty(i, 'raster-opacity', isOver(i) && op ? by(CLOSE.from, 0, CLOSE.from + .7, op) : op);
   });
   function paintLayers() {
     const base = layer === 'ctx';
@@ -190,14 +193,15 @@
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => { for (const id of rasters) if (!want[id]) { show(id, 0); parts(id).forEach(i => map.getLayer(i) && map.setLayoutProperty(i, 'visibility', 'none')); } }, 600);
   }
-  // Says when the CTX view has turned into HiRISE.
+  // Says when the CTX or Color view has turned into HiRISE.
   let sharp = null;
   function closeNote() {
-    const on = !!map && near(map.getCenter().lng, map.getCenter().lat) && map.getZoom() > CLOSE.from + .5;
-    if (on === sharp) return; sharp = on;
-    const l = LAYERS.find(l => l.id === 'ctx'), lit = layer === 'ctx' || blend > 0;
+    const { lng, lat } = map?.getCenter() || {}, close = !!map && !!CLOSE && map.getZoom() > CLOSE.from + .5, on = close && near(lng, lat), color = close && tinted(lng, lat);
+    if (on + 2 * color === sharp) return; sharp = on + 2 * color;
+    const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
+    $('#layer-color small').textContent = color ? CLOSE.tint.note : LAYERS.find(l => l.id === 'color').note;
     $('#layer-ctx b').textContent = on ? 'HiRISE' : l.name; $('#layer-ctx small').textContent = on ? CLOSE.note : l.note;
-    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + (on && lit ? '. ' + CLOSE.credit : '') + '. Names: IAU / USGS';
+    $('#credit').textContent = LAYERS.find(l => l.id === layer).credit + (lit ? '. ' + CLOSE.credit : '') + '. Names: IAU / USGS';
   }
   function pick(id, focus) { layer = id; keep({ layer }); paintLayers(); if (focus) $('#layer-' + id).focus(); }
   dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
@@ -397,7 +401,7 @@
       <footer><button type="button" class="go">Zoom to</button>${near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
     card.querySelector('.go').onclick = () => visit(n);
-    card.querySelector('.near')?.addEventListener('click', () => { pick('ctx'); visit(n, 16); });
+    card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
     height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
   }

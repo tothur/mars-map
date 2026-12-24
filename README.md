@@ -31,6 +31,8 @@ The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; e
 
 Close up in and around Jezero crater, CTX turns into HiRISE at up to 30 cm per pixel, from NASA Trek (`CLOSEUP` in `sources.js`). Two mosaics are merged: the USGS 25 cm one made for the Perseverance landing on top, and around it JPL's wider one (76.8 to 77.7° E, 17.6 to 18.7° N: Jezero, Midway, northeast Syrtis), shown only where `data/hirise.png` says it is real HiRISE (55% of that box) and not CTX or HRSC filler. The two disagree by about 30 m where they meet. The map zooms further in there than elsewhere, and cards of places inside have a HiRISE button.
 
+In Jezero the Color layer turns into HiRISE too, in color close to natural. HiRISE photographs only the middle fifth of each picture in color, so `tools/bake_hirise_color.py` lines up 97 pictures from USGS's public store (`astrogeo-ard` on Amazon S3), evens out their tints and bakes the ratio of blue-green to red light into `tiles/jezero` at 5 m per pixel; the app lays it over the sharp grey mosaics (`tint` in `sources.js`). HiRISE has no separate blue filter, so blue is estimated from the other two. About 81% of the box (77.2 to 77.6° E, 18.3 to 18.7° N) is colored; gaps narrower than about 300 m take the tint of their surroundings, wider ones show Viking.
+
 Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
 
 ## Landing sites
@@ -54,7 +56,7 @@ A name appears once its feature is large enough on screen; by zoom 8 all may app
 
 - `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/glass.js` refraction (Chromium only, other browsers get a blur)
 - `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
-- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py` (Python with numpy, scipy, pillow, tifffile, imagecodecs, pyshp)
+- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp)
 - `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites
 
 Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.

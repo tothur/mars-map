@@ -129,7 +129,22 @@ const readMask = url => fetch(url).then(async r => {
   g.drawImage(b, 0, 0);
   return g.getImageData(0, 0, b.width, b.height);
 });
-async function closeup(id, z, x, y, { mosaics, mask: m }) {
+// Colors a grey tile: red is the grey, green and blue follow from the baked blue-green to red ratio.
+async function paint({ data: o }, x, at, level, t) {
+  const T = Math.min(level, t.depth), k = 2 ** (T - level), left = (x * C + .5) * k - .5, tops = at.map(v => (v + .5) * k - .5);
+  const x0 = Math.floor(left / C), y0 = Math.floor(tops[0] / C), w = Math.floor((left + (C - 1) * k + 1) / C) - x0 + 1, h = Math.floor((tops[C - 1] + 1) / C) - y0 + 1;
+  const src = await Promise.all(Array.from({ length: w * h }, (_, i) => load(t.url, T, y0 + Math.floor(i / w), x0 + i % w, small, null, closeups, '.webp')));
+  const low = Math.log(t.low) / 2.2, span = Math.log(t.high) / 2.2 - low;
+  const px = (X, Y, c) => { const s = src[(Math.floor(Y / C) - y0) * w + Math.floor(X / C) - x0]; return s ? s[(Y % C * C + X % C) * 4 + c] : 0; };
+  for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) {
+    const q = (r * C + c) * 4; if (!o[q + 3]) continue;
+    const X = left + c * k, Y = tops[r], X0 = Math.floor(X), Y0 = Math.floor(Y), fx = X - X0, fy = Y - Y0;
+    const mix = n => (px(X0, Y0, n) * (1 - fx) + px(X0 + 1, Y0, n) * fx) * (1 - fy) + (px(X0, Y0 + 1, n) * (1 - fx) + px(X0 + 1, Y0 + 1, n) * fx) * fy;
+    const known = mix(1), ratio = low + mix(0) / 255 * span, grey = o[q] * t.gain;
+    o[q] = grey; o[q + 1] = grey * Math.exp(ratio); o[q + 2] = grey * Math.exp(ratio * 1.5); o[q + 3] *= known / 255;
+  }
+}
+async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
   const n = 2 ** z, level = z - 1, rows = C * 2 ** level, at = new Float64Array(C), out = new ImageData(C, C), o = out.data;
   const north = r => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + r) / n)));
   for (let r = 0; r < C; r++) at[r] = Math.min(rows - 1.001, Math.max(0, (.5 - north((r + .5) / C) / Math.PI) * rows - .5));
@@ -162,6 +177,8 @@ async function closeup(id, z, x, y, { mosaics, mask: m }) {
     }
   }
   if (failed && gaps === C * C) throw new Error('no close-up');
+  if (tint && gaps < C * C) await paint(out, x, at, level, tint);
+  if (!live.has(id)) return null;
   return createImageBitmap(out);
 }
 
