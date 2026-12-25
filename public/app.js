@@ -65,7 +65,7 @@
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
   function draw() {
     if (geo) return;
-    geo = new Worker(new URL('geo-worker.js', document.baseURI));
+    geo = new Worker(new URL('geo-worker.js?v=2', document.baseURI));
     geo.onmessage = ({ data: { id, bitmap, line, error } }) => {
       const j = jobs.get(id); jobs.delete(id);
       if (line) j?.[0](line);
@@ -73,7 +73,7 @@
       else { if (!j?.[2] && ++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
     };
     geo.onerror = () => noLive();
-    geo.postMessage({ ramp: RAMP });
+    geo.postMessage({ ramp: RAMP, mended: window.MENDED });
   }
   maplibregl.addProtocol('geo', ({ url }, abort) => new Promise((yes, no) => {
     const hirise = url.startsWith('geo://hirise');

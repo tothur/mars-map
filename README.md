@@ -35,6 +35,8 @@ In Jezero the Color layer turns into HiRISE too, in color close to natural. It d
 
 Gale crater has the same around Curiosity's landing site, its route and the foot of Mount Sharp (137.1 to 137.7° E, 4.2 to 4.9° S), at 60 cm per pixel: Trek's Curiosity mosaic, shown on the half of it that `data/hirise-gale.png` marks as real HiRISE. Its color comes from 125 pictures, lined up slope by slope. There 32% of the ground had no color picture. Tint follows brightness in Gale (dark sand is bluer, bright dust redder), so the estimate uses that too; the same test puts it within about 1 step in 255, and under 3 for 95% of pixels.
 
+Some of that server's 200 m height tiles are damaged: they hold another place's heights or do not open, most of them around 100 to 180° E near the equator. `geo-worker.js` therefore compares every height tile with the shipped MOLA heights and, where one is wrong, uses the level above (400 m). Around Gale, `tiles/heights/` has 28 tiles rebuilt at full detail from USGS's original by `tools/bake_heights.py` (listed as `MENDED` in `sources.js`).
+
 Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
 
 ## Landing sites
@@ -83,7 +85,7 @@ The switch in Settings draws the shoreline proposed by Di Achille & Hynek (2010,
 
 - `public/app.js` map, labels, search, card; `public/sources.js` layer sources; `public/geo-worker.js` redraws latitude/longitude tiles in Web Mercator; `public/rover-worker.js` fetches the rover paths; `public/glass.js` refraction (Chromium only, other browsers get a blur)
 - `public/sw.js` offline support; `public/manifest.webmanifest` and `public/icons/` app name and icons
-- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py`, `trace_shoreline.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp, contourpy, shapely)
+- `tools/` rebuilds the data and icons: `build_names.py`, `fetch_ctx.py`, `bake_tiles.py`, `make_icon.py`, `hirise_mask.py`, then `bake_hirise_color.py`, `trace_shoreline.py`, `bake_heights.py` (Python with numpy, scipy, pillow, rasterio, tifffile, imagecodecs, pyshp, contourpy, shapely)
 - `hosted/sources.js` replaces `public/sources.js` where a page may not load from other sites
 
 Sources for the bake, from `https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/`: `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif`, `Mars_Viking_MDIM21_ClrMosaic_global_232m.tif`. Names: `https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip`.

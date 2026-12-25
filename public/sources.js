@@ -38,6 +38,8 @@ window.CLOSEUPS = [
     mosaics: [{ url: TREK + 'curiosity_hirise_mosaic' + END, gain: .75, offset: 34, masked: true, bounds: [137.1225, -4.9255, 137.7298, -4.249] }]
   }
 ];
+// Height tiles the live server stores damaged, rebuilt around Gale by tools/bake_heights.py. Elsewhere geo-worker.js notices and uses the level above.
+window.MENDED = ['7/65/224', '7/65/225', '7/65/226', '7/66/223', '7/66/224', '7/66/225', '7/66/226', '7/66/227', '7/66/229', '7/67/223', '7/67/224', '7/67/225', '7/67/226', '7/67/227', '7/67/228', '7/67/229', '7/68/223', '7/68/224', '7/68/225', '7/68/226', '7/68/227', '7/68/228', '7/69/223', '7/69/224', '7/69/226', '7/69/228', '7/70/226', '7/70/229'];
 window.INSTALLABLE = true; // registers sw.js for offline use
 // Must match RAMP in tools/bake_tiles.py; live heights are colored with it too
 window.RAMP = [[-8200, '#1b1f5e'], [-6000, '#24479b'], [-4500, '#2f7bb5'], [-3000, '#5fb0b3'], [-1500, '#a9cfa6'], [0, '#ecdfa9'],

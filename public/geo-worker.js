@@ -7,6 +7,7 @@ function load(base, level, row, col, read, join, store = cache, end = '') {
   const url = `${base}${level}/${row}/${col}${end}`, cache = store;
   let p = cache.get(url);
   if (p) cache.delete(url);
+  else if (read === heightGrid.read) p = heightTile(base, level, row, col);
   else p = fetch(url).then(async r => {
     if (r.status === 404) return null;                       // nothing there
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -67,6 +68,15 @@ const heightGrid = {
     for (let i = 0; i < p.length; i++) if (!(p[i] > -20000)) p[i] = i % G > 1 ? 2 * p[i - 1] - p[i - 2] : i >= G ? p[i - G] : 0;   // the column at 180 degrees is empty
     return p;
   },
+  // The quarter of a coarser tile that this one covers, drawn finer
+  part(p, row, col) {
+    const o = new Float32Array(G * G), at = i => { const v = Math.min(G - 1.001, Math.max(0, i / 2 - .25)); return [Math.floor(v), v % 1]; };
+    for (let y = 0, k = 0; y < G; y++) {
+      const [v, f] = at(y + (row & 1) * G), a = v * G, b = a + G;
+      for (let x = 0; x < G; x++, k++) { const [u, g] = at(x + (col & 1) * G); o[k] = (p[a + u] * (1 - g) + p[a + u + 1] * g) * (1 - f) + (p[b + u] * (1 - g) + p[b + u + 1] * g) * f; }
+    }
+    return o;
+  },
   join(four) {
     const o = new Float32Array(G * G);
     for (let y = 0, k = 0; y < G; y++) for (let x = 0; x < G; x++, k++) {
@@ -77,6 +87,55 @@ const heightGrid = {
     return o;
   }
 };
+
+// The server's store is damaged: some tiles hold another place's heights, some do not open at all. So every tile is compared
+// with the heights the app ships (10 km a pixel). Good ones differ by 30 m or so, up to 140 m on the coarser levels; wrong ones by 200 m to kilometres.
+const R = 2048; let known, mended = new Set();
+const guide = () => known ||= fetch('tiles/dem/3/0_0.webp').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+  .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then(b => {
+    const g = new OffscreenCanvas(R, 256).getContext('2d', { willReadFrequently: true }), o = new Int16Array(R * R);
+    for (let y = 0; y < R; y += 256) { g.drawImage(b, 0, -y); const d = g.getImageData(0, 0, R, 256).data; for (let i = 0, k = y * R; i < d.length; i += 4) o[k++] = d[i] * 256 + d[i + 1] - 10000; }
+    b.close(); return o;
+  }).catch(e => { known = null; throw e; });
+async function belongs(p, level, row, col) {
+  const ref = await guide().catch(() => null), size = 180 / 2 ** level, off = [];
+  if (!ref) return true;
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+    const lat = 90 - (row + (j + .5) / 8) * size; if (Math.abs(lat) > 84) continue;      // the shipped map ends at 85 degrees
+    const X = (col + (i + .5) / 8) * size / 360 * R - .5, Y = (.5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI / 2) * R - .5;
+    const x = Math.floor(X), y = Math.floor(Y), f = X - x, g = Y - y, a = y * R, b = a + R, x0 = (x + R) % R, x1 = (x + 1) % R;
+    let sum = 0; for (let v = 0; v < 64; v += 4) for (let u = 0; u < 64; u += 4) sum += p[(j * 64 + v) * G + i * 64 + u];
+    off.push(Math.abs(sum / 256 - (ref[a + x0] * (1 - f) + ref[a + x1] * f) * (1 - g) - (ref[b + x0] * (1 - f) + ref[b + x1] * f) * g));
+  }
+  return !off.length || off.sort((a, b) => a - b)[off.length >> 1] < (level > 5 ? 150 : 400);
+}
+async function heightTile(base, level, row, col) {
+  const get = async (l, r, c) => {
+    const name = `${l}/${r}/${c}`;
+    if (mended.has(name)) {                                   // rebuilt from the original by tools/bake_heights.py
+      const q = await fetch(`tiles/heights/${name}.webp`);
+      if (q.ok) {
+        const b = await createImageBitmap(await q.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), g = new OffscreenCanvas(G, G).getContext('2d', { willReadFrequently: true });
+        g.drawImage(b, 0, 0); b.close();
+        const d = g.getImageData(0, 0, G, G).data; return Float32Array.from({ length: G * G }, (_, i) => d[i * 4] * 256 + d[i * 4 + 1] - 10000);
+      }
+    }
+    const q = await fetch(base + name);
+    if (q.status === 404) return null;
+    if (!q.ok) throw new Error('HTTP ' + q.status);
+    let p; try { p = await heightGrid.read(q); } catch { }
+    return p && await belongs(p, l, r, c) ? p : undefined;
+  };
+  const p = await get(level, row, col);
+  if (p !== undefined) return p;
+  if (level < 7) {                                            // sharper: from the four finer tiles, if those are sound
+    const four = await Promise.all([0, 1, 2, 3].map(i => get(level + 1, 2 * row + (i >> 1), 2 * col + (i & 1)).catch(() => null)));
+    if (four.every(Boolean)) return heightGrid.join(four);
+  }
+  const up = level > 3 && await load(base, level - 1, row >> 1, col >> 1, heightGrid.read, heightGrid.join);
+  if (!up) throw new Error('damaged tile');
+  return heightGrid.part(up, row, col);
+}
 
 async function relief(id, z, x, y, base) {
   const n = 2 ** z, level = z - 1, down = 2 ** level, rows = G * down, at = new Float64Array(S), ground = new Float64Array(S);
@@ -216,7 +275,7 @@ async function along(points, base, level) {
 }
 
 onmessage = async ({ data }) => {
-  if (data.ramp) return setRamp(data.ramp);
+  if (data.ramp) { mended = new Set(data.mended); return setRamp(data.ramp); }
   if (data.cancel) return void live.delete(data.cancel);
   const { id, z, x, y, base, heights, close, points } = data; live.set(id, 1);
   try {
