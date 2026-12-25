@@ -390,7 +390,10 @@
     map.on('moveend', limit); limit();
     map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole(), n: chosen?.id } }); if (!pointer) readout(map.getCenter()); });
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
-    const hit = p => { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); };
+    const hit = p => {
+      // MapLibre throws here while a tile lacks its raw data, which a filter change during loading can cause.
+      try { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); } catch { return under(p); }
+    };
     map.on('mousemove', e => { map.getCanvas().style.cursor = measuring ? 'crosshair' : hit(e.point) ? 'pointer' : ''; });
     map.on('click', e => { openMenu(false); if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); });
     calm(); boxes(); drawScale(); compass();
@@ -403,6 +406,25 @@
     if (!pointers?.mousemove) return;
     const over = pointers.mousemove; let last = null;
     pointers.mousemove = e => { if (!last) requestAnimationFrame(() => { const l = last; last = null; if (!map.isMoving()) over.call(pointers, l); }); last = e; };
+  }
+
+  // The name at a point worked out from the list alone: places the names nearby as the map does, the most important first
+  // and none over another, with estimated label sizes. Failing that, a name whose center is right beside the point.
+  function under(p) {
+    const at = map.unproject(p), z = map.getZoom(), on = new Set(KINDS.filter(k => k.on).map(k => k.id)), placed = [];
+    const near = names.filter(n => (n === chosen || (on.has(n.kind) && z >= n.from)) && dist(at, { lat: n.lat, lng: n.lon }) < 1500);     // never the far side of the globe
+    let best = null, close = 20;
+    for (const n of near.sort((a, b) => (b === chosen) - (a === chosen) || a.rank - b.rank)) {
+      const { x, y } = map.project([n.lon, n.lat]), wide = n.kind === 'region' ? 12 : 7.5, lines = [''], d = Math.hypot(p.x - x, p.y - y), pin = n.kind === 'landing' || n.kind === 'rover';
+      if (d < close) { if (pin) return n; close = d; best = n; }
+      for (const w of n.name.split(' ')) { const l = lines.length - 1; if (lines[l] && (lines[l] + w).length * wide > 120) lines.push(w); else lines[l] += (lines[l] && ' ') + w; }
+      const w = Math.max(...lines.map(l => l.length)) * wide, h = lines.length * 8 + 2;
+      const box = pin ? [x - 9, y - h, x + w + 12, y + h] : [x - w / 2, y - h, x + w / 2, y + h];
+      if (!pin && placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) continue;
+      if (p.x > box[0] - 6 && p.x < box[2] + 6 && p.y > box[1] - 6 && p.y < box[3] + 6) return n;
+      placed.push(box);
+    }
+    return best;
   }
 
   // ---- Halo and shaded limb follow the globe
