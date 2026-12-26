@@ -27,7 +27,7 @@ const HIRISE = 'HiRISE: NASA/JPL/University of Arizona/USGS';
 //   (level 13 pixels) to where the pictures are
 // tint.fine: the tiles, first and last column and row, that also exist at the deepest level
 const photos = (id, shift, bounds) => ({ list: `data/photos-${id}.json`, map: `data/photos-${id}.png`, ctx: ESRI + 'CTX1/MapServer/tile/', shift, bounds });
-const JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
+const OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
 window.CLOSEUPS = [
   {
     id: 'jezero', from: 12, depth: 17, closest: 18.5, bounds: JEZERO, note: 'MRO, to 25 cm', credit: HIRISE,
@@ -45,6 +45,13 @@ window.CLOSEUPS = [
     photos: photos('gale', [-19, -5], GALE),
     tint: { url: 'tiles/gale/', version: 2, from: 9, depth: 13, fine: [14432, 4289, 14460, 4320], low: .30, high: .70, gain: 1, bounds: GALE, note: 'HiRISE, 25 cm' },
     mosaics: [{ url: TREK + 'curiosity_hirise_mosaic' + END, gain: .75, offset: 34, masked: true, depth: 16, bounds: [137.1225, -4.9255, 137.7298, -4.249] }]
+  },
+  {                                                              // where Rosalind Franklin is to land: single photos only, fitted to CTX
+    id: 'oxia', from: 13, depth: 17, closest: 18.5, bounds: OXIA, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-oxia.png', cells: CELLS, x: 7026 * 8, y: 3232 * 8 },
+    photos: photos('oxia', [0, 0], OXIA),
+    tint: { url: 'tiles/oxia/', version: 1, from: 9, depth: 12, low: .50, high: .72, gain: 1, bounds: OXIA, note: 'HiRISE, 25 cm' },
+    mosaics: []
   }
 ];
 // Height tiles the live server stores damaged, rebuilt around Gale by tools/bake_heights.py. Elsewhere geo-worker.js notices and uses the level above.

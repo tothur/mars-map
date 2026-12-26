@@ -8,7 +8,7 @@ site=sys.argv[1]; X0,Y0,W,H=grid(site); RH=np.load(f'hp_{site}.npy',mmap_mode='r
 def hp(q,ok,s=6):
     k=ok.astype(np.float32); d=np.where(ok,q-nd.gaussian_filter(np.where(ok,q,0),s)/(nd.gaussian_filter(k,s)+1e-6),0); sd=np.sqrt(nd.gaussian_filter(d*d,s*3)/(nd.gaussian_filter(k,s*3)+1e-6))+1e-6; return np.where(ok,np.clip(d/sd,-3,3),0).astype(np.float32)
 def place(z):
-    sx,ox,sy,oy=z['t']; lo,la=[np.degrees(v/Rm) for v in(ox,oy)]; return (lo%360+180)/D-X0,(90-la)/D-Y0,*[abs(np.degrees(v/Rm))/D for v in(sx,sy)]
+    sx,ox,sy,oy=z['t']; lo,la=[np.degrees(v/Rm) for v in(ox,oy)]; return (turn(lo)+180)/D-X0,(90-la)/D-Y0,*[abs(np.degrees(v/Rm))/D for v in(sx,sy)]
 def load(n,shift=None,bands=(0,),P=60):
     z=np.load(f'pic/{n}.npz'); a=z['a']; c0,r0,kx,ky=place(z)
     ya,yb=max(0,int(r0)-P),min(H,int(r0+a.shape[1]*ky)+P); xa,xb=max(0,int(c0)-P),min(W,int(c0+a.shape[2]*kx)+P)
@@ -52,9 +52,9 @@ def match_(n):
 if __name__=='__main__':
     w,s,e,n=BOXES[site]; J=[]
     for x,c,g in json.load(open('foot.json')):
-        c=np.array(c)
+        c=np.array(c); c[:,0]=turn(c[:,0])
         if 'RED' in x and np.ptp(c[:,0])<1 and c[:,0].max()>w and c[:,0].min()<e and c[:,1].max()>s and c[:,1].min()<n: J.append(x.rstrip('/').split('/')[-1])
     J=sorted(set(J)); t=time.time()
-    with Pool(2) as p: R=list(p.imap_unordered(match,J))
+    with Pool(4) as p: R=list(p.imap_unordered(match,J))
     pickle.dump({a:b for a,b,c in R},open(f'fit_{site}.pkl','wb')); ok=[b for a,b,c in R if b]
     print(site,len(J),'ok',len(ok),round(time.time()-t),'s; share',np.percentile([b['share'] for b in ok],[0,10,50]).round(2),'ncc',np.percentile([b['ncc'] for b in ok],[0,10,50]).round(2),'rms px',np.percentile([b['rms'] for b in ok],[50,90,100]).round(2)); print([(a,c) for a,b,c in R if not b][:25])

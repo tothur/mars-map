@@ -1,5 +1,6 @@
 """Every HiRISE photo in USGS's public store near both sites, with its outline"""
 import requests,re,json,threading,numpy as np
+from common import *
 from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
 B='https://astrogeo-ard.s3.us-west-2.amazonaws.com/'; loc=threading.local()
@@ -28,5 +29,6 @@ print(len(L),'no footprint',sum(r[1] is None for r in R)); out=[]
 for x,g,s in R:
     if not g: continue
     c=np.array(g['coordinates'][0] if g['type']=='Polygon' else max((q[0] for q in g['coordinates']),key=len))[:,:2]; c[:,0]%=360
-    if (c[:,0].max()>136.4 and c[:,0].min()<139 and c[:,1].max()>-6.4 and c[:,1].min()<-3.6) or (c[:,0].max()>76.3 and c[:,0].min()<78.3 and c[:,1].max()>17.2 and c[:,1].min()<19.2): out.append((x,c.tolist(),s))
+    c[:,0]=turn(c[:,0])
+    if np.ptp(c[:,0])<1 and any(c[:,0].max()>w-.4 and c[:,0].min()<e+.4 and c[:,1].max()>s_-.4 and c[:,1].min()<n+.4 for w,s_,e,n in BOXES.values()): out.append((x,c.tolist(),s))
 json.dump(out,open('foot.json','w')); print('near',len(out))

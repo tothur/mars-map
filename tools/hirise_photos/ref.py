@@ -3,12 +3,12 @@ import sys,numpy as np
 from scipy import ndimage as nd
 from PIL import Image
 from common import *
-SH={'gale':(-5,-19),'jezero':(-9,7)}; MK={'gale':('hirise-gale.png',14432,4289),'jezero':('hirise.png',11686,3245)}
-site=sys.argv[1]; X0,Y0,W,H=grid(site); a=np.load(f'ctx_{site}.npy'); b=np.load(f'trek_{site}.npy'); dy,dx=SH[site]
-a=np.roll(a,(-dy,-dx),(0,1)); f,mx,my=MK[site]; m=np.asarray(Image.open('old_'+f).convert('RGB'))[...,0]
-y=(np.arange(H)+Y0)//32-my*8; x=(np.arange(W)+X0)//32-mx*8
-real=np.pad(m,1)[np.clip(y+1,0,m.shape[0]+1)[:,None],np.clip(x+1,0,m.shape[1]+1)[None]]>0; real&=b>0
-r=np.where(real,b,a); np.save(f'ref_{site}.npy',r); np.save(f'real_{site}.npy',real); print(site,'real',real.mean().round(3))
+site=sys.argv[1]; X0,Y0,W,H=grid(site); a=np.load(f'ctx_{site}.npy'); r,real=a,np.zeros((H,W),bool)
+if SITES[site]['ready']:
+    b=np.load(f'trek_{site}.npy'); dy,dx=SITES[site]['shift']; mx,my=SITES[site]['at']; a=np.roll(a,(-dy,-dx),(0,1)); m=np.asarray(Image.open('old_'+SITES[site]['mask']).convert('RGB'))[...,0]
+    y=(np.arange(H)+Y0)//32-my*8; x=(np.arange(W)+X0)//32-mx*8
+    real=np.pad(m,1)[np.clip(y+1,0,m.shape[0]+1)[:,None],np.clip(x+1,0,m.shape[1]+1)[None]]>0; real&=b>0; r=np.where(real,b,a)
+np.save(f'ref_{site}.npy',r); np.save(f'real_{site}.npy',real); print(site,'real',real.mean().round(3))
 out=np.zeros((H,W),np.int8); P=96
 for y0 in range(0,H,2048):
     ya,yb=max(0,y0-P),min(H,y0+2048+P); q=r[ya:yb].astype(np.float32); ok=q>0; k=ok.astype(np.float32); s=6

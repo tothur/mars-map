@@ -169,7 +169,7 @@
     'text-variable-anchor-offset': kind({ landing: beside, rover: beside }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
   };
   const lettered = {
-    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', '#b8f7d4'], rover: '#fff', valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
+    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', 'planned', '#bfe2ff', '#b8f7d4'], rover: '#fff', valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
     'text-halo-color': kind({ landing: '#0b1f17f0', rover: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
@@ -315,7 +315,7 @@
     q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
     KINDS.forEach(k => { $(`#kind-${k.id}`).parentElement.lastElementChild.textContent = (names.filter(n => n.kind === k.id).length || '').toLocaleString('en'); });
   }
-  const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' ? 'rover' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
+  const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' ? 'rover' : n.planned ? 'planned' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
 
   // ---- Rover paths: rover-worker.js brings the copy at hand, then a newer one from NASA if the rover has moved.
   // Asked when the map opens, every hour while it stays open, and on coming back to it.
@@ -355,11 +355,12 @@
     if (chosen) { if (hits.hidden) choose(chosen); } else if (first && /-(rover|helicopter)$/.test(location.hash)) fromHash(saved.view?.n);
   }
 
-  // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now.
-  function pin(ok, rover) {
+  // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now. Dashed ring: a landing still to come.
+  function pin(ok, rover, planned) {
     const g = Object.assign(document.createElement('canvas'), { width: 54, height: 54 }).getContext('2d'), dot = (r, c) => { g.fillStyle = c; g.beginPath(); g.arc(27, 27, r, 0, 7); g.fill(); };
     g.shadowColor = '#000c'; g.shadowBlur = 7; dot(18, '#0b1f17'); g.shadowBlur = 0;
     if (rover) { dot(16, '#fff'); dot(10, '#1f9d63'); return g.getImageData(0, 0, 54, 54); }
+    if (planned) { dot(17, '#0b1a2a'); g.strokeStyle = '#a9d8ff'; g.lineWidth = 4.5; g.setLineDash([Math.PI * 14 / 4 * .62, Math.PI * 14 / 4 * .38]); g.beginPath(); g.arc(27, 27, 14, 0, 7); g.stroke(); dot(5.5, '#fff'); return g.getImageData(0, 0, 54, 54); }
     dot(15, ok ? '#b8f7d4' : '#ffa88e'); dot(10, '#0b1f17'); if (ok) dot(6.5, '#fff');
     return g.getImageData(0, 0, 54, 54);
   }
@@ -412,7 +413,7 @@
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
       for (const ok of [true, false]) map.addImage(ok ? 'landed' : 'lost', pin(ok), { pixelRatio: 3 });
-      map.addImage('rover', pin(true, true), { pixelRatio: 3 });
+      map.addImage('rover', pin(true, true), { pixelRatio: 3 }); map.addImage('planned', pin(true, false, true), { pixelRatio: 3 });
       label();
       paintLayers();
       if (saved.relief) setRelief(true);
@@ -616,7 +617,7 @@
     const facts = n.kind === 'rover'
       ? `<div><dt>${n.flights ? 'Flown' : 'Driven'}</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>${n.flights ? 'Last flight' : n.done ? 'Last recorded' : 'Latest drive'}</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>${n.flights ? 'Flights' : 'Sol'}</dt><dd>${(n.flights || n.sol).toLocaleString('en')}</dd></div>`
       : n.kind === 'landing'
-      ? `<div><dt>${n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
+      ? `<div><dt>${n.planned ? 'Landing' : n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.planned ? 'Target' : n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}</p>

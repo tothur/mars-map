@@ -28,7 +28,7 @@ def one(n):
     dk,lt=g(dark),g(light); dn=(dk-o)/s+o/s   # in stored numbers, offset included
     e=nd.binary_erosion(m,iterations=8); up=lambda v:nd.map_coordinates(v,[np.minimum(np.mgrid[0:m.shape[0],0:m.shape[1]][i]/4,v.shape[i]-1) for i in(0,1)],order=1)
     a=r/up(dark)-1; B=R/up(light)-1; sm=lambda v:nd.gaussian_filter(np.where(m,v,0),1.5); c=float(np.percentile(np.abs(sm(B)[e]),70)/np.percentile(np.abs(sm(a)[e]),70))
-    return dict(n=n,k=round(k,8),left=round(c0,2),top=round(r0,2),zero=round(o/s,1),contrast=round(float(np.clip(c,.8,3.2)),2),y=ya,x=xa,h=yb-ya,w=xb-xa,dy=np.round(-dy.ravel()*20).astype(int).tolist(),dx=np.round(-dx.ravel()*20).astype(int).tolist(),dark=np.round(dn.ravel()).astype(int).tolist(),light=np.round(lt.ravel()).astype(int).tolist(),sizes=sizes(n))
+    return dict(n=n,k=round(k,8),left=round(c0,2),top=round(r0,2),zero=round(o/s,1),contrast=round(float(np.clip(c,.8,SITES[site].get('contrast',3.2))),2),y=ya,x=xa,h=yb-ya,w=xb-xa,dy=np.round(-dy.ravel()*20).astype(int).tolist(),dx=np.round(-dx.ravel()*20).astype(int).tolist(),dark=np.round(dn.ravel()).astype(int).tolist(),light=np.round(lt.ravel()).astype(int).tolist(),sizes=sizes(n))
 if __name__=='__main__':
     with Pool(4) as p: L=p.map(one,pk['names'],chunksize=1)
     idx=pk['idx']; two=idx[::2,::2]; json.dump(dict(x=X0,y=Y0,cell=16,step=STEP,photos=L),open(f'{PUB}data/photos-{site}.json','w'),separators=(',',':')); from edge import edge; m=np.kron(pk['core']|(idx>0),np.ones((4,4),bool)); slide=np.round(edge(m)[0].reshape(two.shape[0],2,two.shape[1],2).mean((1,3))*255).astype(np.uint8); Image.fromarray(np.dstack([two,slide,slide*0])).save(f'{PUB}data/photos-{site}.png',optimize=True)

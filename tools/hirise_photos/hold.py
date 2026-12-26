@@ -2,7 +2,7 @@
 import sys,numpy as np
 from scipy import ndimage as nd
 from common import *
-site=sys.argv[1]; LO,HI={'gale':(.30,.70),'jezero':(.45,.70)}[site]; z=np.load(f'tint_{site}.npz'); c,raw,any_=z['c'][::4,::4],z['raw'][::4,::4],z['any'][::4,::4]; g=np.load(f'ref_{site}.npy',mmap_mode='r')[::8,::8].astype(np.float32)
+site=sys.argv[1]; LO,HI=SITES[site]['low'],SITES[site]['high']; z=np.load(f'tint_{site}.npz'); c,raw,any_=z['c'][::4,::4],z['raw'][::4,::4],z['any'][::4,::4]; g=np.load(f'ref_{site}.npy',mmap_mode='r')[::8,::8].astype(np.float32)
 lab,n=nd.label(nd.binary_opening(raw&any_,iterations=2)); rng=np.random.default_rng(3); H,W=c.shape; E=[];F=[]
 def curve(g,c,ok):
     b=np.clip(g/6,0,42).astype(int)[ok]; v=c[ok]; n=np.bincount(b,minlength=43); m=np.array([np.median(v[b==i]) if n[i]>30 else np.nan for i in range(43)]); q=np.isfinite(m); m=np.interp(np.arange(43),np.flatnonzero(q),m[q]); return nd.gaussian_filter1d(m*(n+1.),1.5,mode='nearest')/nd.gaussian_filter1d(n+1.,1.5,mode='nearest')
