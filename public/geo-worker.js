@@ -321,6 +321,15 @@ async function small(r) {
   desk.clearRect(0, 0, C, C); desk.drawImage(b, 0, 0); b.close();
   return desk.getImageData(0, 0, C, C).data;
 }
+// A quarter of a tile, twice as large: for a mosaic that ends one level sooner than the pictures around it
+function finer(t, row, col) {
+  const o = new Uint8ClampedArray(C * C * 4), at = i => { const v = Math.min(C - 1.001, Math.max(0, i / 2 - .25)); return [Math.floor(v), v % 1]; };
+  for (let y = 0, k = 0; y < C; y++) {
+    const [v, f] = at(y + (row & 1) * C);
+    for (let x = 0; x < C; x++) { const [u, g] = at(x + (col & 1) * C), a = (v * C + u) * 4, b = a + C * 4; for (let c = 0; c < 4; c++, k++) o[k] = (t[a + c] * (1 - g) + t[a + 4 + c] * g) * (1 - f) + (t[b + c] * (1 - g) + t[b + 4 + c] * g) * f; }
+  }
+  return o;
+}
 const masks = new Map();
 let desk;
 const readMask = url => fetch(url).then(async r => {
@@ -331,8 +340,12 @@ const readMask = url => fetch(url).then(async r => {
 });
 // Colors a grey tile: red is the grey, green and blue follow from the baked blue-green to red ratio.
 async function paint({ data: o }, x, at, level, t) {
-  const T = Math.min(level, t.depth), k = 2 ** (T - level), left = (x * C + .5) * k - .5, tops = at.map(v => (v + .5) * k - .5);
-  const x0 = Math.floor(left / C), y0 = Math.floor(tops[0] / C), w = Math.floor((left + (C - 1) * k + 1) / C) - x0 + 1, h = Math.floor((tops[C - 1] + 1) / C) - y0 + 1;
+  let T = Math.min(level, t.depth), k, left, tops, x0, y0, w, h;
+  for (; ; T--) {
+    k = 2 ** (T - level); left = (x * C + .5) * k - .5; tops = at.map(v => (v + .5) * k - .5);
+    x0 = Math.floor(left / C); y0 = Math.floor(tops[0] / C); w = Math.floor((left + (C - 1) * k + 1) / C) - x0 + 1; h = Math.floor((tops[C - 1] + 1) / C) - y0 + 1;
+    if (T < t.depth || !t.fine || (x0 >= t.fine[0] && y0 >= t.fine[1] && x0 + w - 1 <= t.fine[2] && y0 + h - 1 <= t.fine[3])) break;     // the deepest level covers only the middle
+  }
   const src = await Promise.all(Array.from({ length: w * h }, (_, i) => load(t.url, T, y0 + Math.floor(i / w), x0 + i % w, small, null, closeups, '.webp?v=' + t.version)));
   // Plain numbers and typed arrays only: a closure per pixel here once cost a gigabyte of garbage on a tilted view.
   const low = Math.log(t.low) / 2.2, span = Math.log(t.high) / 2.2 - low;
@@ -352,19 +365,107 @@ async function paint({ data: o }, x, at, level, t) {
     }
   }
 }
-async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
+// ---- Single HiRISE photos, straight from USGS's public store, around the ready-made mosaics.
+// The files are cut into blocks of 512 px at several sizes, so only the blocks in view are fetched. tools/hirise_photos lists them:
+// where each photo truly lies (nodes with a shift), how bright the ground is there in CTX, and which photo shows at which cell.
+const STORE = 'https://astrogeo-ard.s3.us-west-2.amazonaws.com/mars/mro/hirise/uncontrolled/', B = 512, blocks = new Map(), lists = new Map(), photoSets = new Map();
+const keepIn = (store, key, size, make) => {
+  let p = store.get(key);
+  if (p) store.delete(key); else p = make();
+  store.set(key, p); p.catch?.(() => store.delete(key));
+  if (store.size > size) store.delete(store.keys().next().value);
+  return p;
+};
+const photoSet = u => keepIn(photoSets, u.list, 9, async () => {
+  const [r, i] = await Promise.all([fetch(u.list), readMask(u.map)]); if (!r.ok) throw new Error('HTTP ' + r.status);
+  return Object.assign(await r.json(), { map: i });
+});
+const bytes = (name, from, size) => fetch(`${STORE}${name}/${name}.tif`, { headers: { Range: `bytes=${from}-${from + size - 1}` } }).then(r => { if (r.status !== 206) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+function block(photo, size, i) {
+  return keepIn(blocks, `${photo.n}/${size}/${i}`, room >> 1, async () => {
+    const [at, , count] = photo.sizes[size];
+    const { from, long } = await keepIn(lists, photo.n + '/' + size, 60, async () => {
+      const b = await bytes(photo.n, at, 12 * count), v = new DataView(b);
+      return { from: Float64Array.from({ length: count }, (_, k) => Number(v.getBigUint64(k * 8, true))), long: new Uint32Array(b.slice(8 * count)) };
+    });
+    if (!long[i]) return null;                                // nothing but border
+    const raw = await bytes(photo.n, from[i], long[i]);
+    const o = new Uint16Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    for (let r = 0, k = 0; r < B; r++) { k++; for (let c = 1; c < B; c++, k++) o[k] += o[k - 1]; }     // stored as differences
+    return o;
+  });
+}
+async function photos(id, x, at, level, u) {
+  const set = await photoSet(u), k = 2 ** (13 - level), { width: mw, height: mh, data: map } = set.map, cell = set.cell, step = set.step;
+  const X = Float64Array.from({ length: C }, (_, c) => (x * C + c + .5) * k - set.x), Y = at.map(v => (v + .5) * k - set.y), found = new Set();
+  const cu = X.map(v => v / cell - .5), cv = Y.map(v => v / cell - .5);
+  const which = (r, c) => r < 0 || c < 0 || r >= mh || c >= mw ? 0 : map[(r * mw + c) * 4];
+  for (let v = Math.floor(cv[0]); v <= cv[C - 1] + 1; v++) for (let c = Math.floor(cu[0]); c <= cu[C - 1] + 1; c++) found.add(which(v, c));
+  found.delete(0); if (!found.size) return null;
+  const sum = new Float32Array(C * C), share = new Float32Array(C * C); let lostOnes = 0;
+  await Promise.all([...found].map(async no => {
+    const p = set.photos[no - 1], { h, w, dy, dx, dark, light } = p, size = [16, 8, 4, 2, 1].find(q => q <= k / p.k * 1.01 && p.sizes[q]) || 1, across = p.sizes[size][1], down = Math.ceil(p.sizes[size][2] / across);
+    const near = (a, i, f, g) => (a[i] * (1 - g) + a[i + 1] * g) * (1 - f) + (a[i + w] * (1 - g) + a[i + w + 1] * g) * f;
+    const spot = (r, c) => {                                  // node, and place in the photo at this size
+      const gy = Math.min(h - 1.001, Math.max(0, Y[r] / step - p.y)), gx = Math.min(w - 1.001, Math.max(0, X[c] / step - p.x)), i = Math.floor(gy) * w + Math.floor(gx), f = gy % 1, g = gx % 1;
+      return [(X[c] + near(dx, i, f, g) / 20 - p.left) / p.k / size - .5, (Y[r] + near(dy, i, f, g) / 20 - p.top) / p.k / size - .5, i, f, g];
+    };
+    const ends = [[0, 0], [0, C - 1], [C - 1, 0], [C - 1, C - 1], [C >> 1, 0], [C >> 1, C - 1]].map(q => spot(...q)), lo = n => Math.floor((Math.min(...ends.map(e => e[n])) - 3) / B), hi = n => Math.floor((Math.max(...ends.map(e => e[n])) + 4) / B);
+    const c0 = lo(0), r0 = lo(1), wide = hi(0) - c0 + 1;
+    let got; try { got = await Promise.all(Array.from({ length: wide * (hi(1) - r0 + 1) }, (_, i) => { const r = r0 + Math.floor(i / wide), c = c0 + i % wide; return r < 0 || c < 0 || r >= down || c >= across ? null : block(p, size, r * across + c); })); } catch { lostOnes++; return; }
+    if (!live.has(id)) return;
+    const px = (u, v) => { const b = got[((v >> 9) - r0) * wide + (u >> 9) - c0]; return b ? b[(v & 511) * B + (u & 511)] : 0; };
+    for (let r = 0, q = 0; r < C; r++) {
+      const v0 = Math.floor(cv[r]), fv = cv[r] - v0;
+      for (let c = 0; c < C; c++, q++) {
+        const u0 = Math.floor(cu[c]), fu = cu[c] - u0;
+        let part = 0; if (which(v0, u0) === no) part += (1 - fv) * (1 - fu); if (which(v0, u0 + 1) === no) part += (1 - fv) * fu; if (which(v0 + 1, u0) === no) part += fv * (1 - fu); if (which(v0 + 1, u0 + 1) === no) part += fv * fu;
+        if (part < .004) continue;
+        const [a, b, i, f, g] = spot(r, c), ua = Math.floor(a), vb = Math.floor(b), ga = a - ua, gb = b - vb;
+        const p0 = px(ua, vb), p1 = px(ua + 1, vb), p2 = px(ua, vb + 1), p3 = px(ua + 1, vb + 1); if (!p0 || !p1 || !p2 || !p3) continue;
+        const value = ((p0 * (1 - ga) + p1 * ga) * (1 - gb) + (p2 * (1 - ga) + p3 * ga) * gb + p.zero) / near(dark, i, f, g);     // against the ground around it
+        sum[q] += part * near(light, i, f, g) * Math.max(.05, 1 + p.contrast * (value - 1)); share[q] += part;
+      }
+    }
+  }));
+  if (lostOnes === found.size) throw new Error('no photos');
+  return { sum, share };
+}
+// CTX moved to where the sharp pictures are: the two disagree by up to 100 m. The green channel of the photo map says how much:
+// all of it among the pictures, then less and less, so that the color can end without anything showing twice
+async function groundTone(x, at, level, u) {
+  const set = await photoSet(u), { width: mw, height: mh, data: map } = set.map, L = Math.min(12, level - 1), s = 2 ** (L + 1 - level), k = 2 ** (12 - L), n = 2 ** (L + 1);
+  const cols = Float64Array.from({ length: C }, (_, c) => (x * C + c + .5) * s - .5), rows = at.map(v => (v + .5) * s - .5), sx = u.shift[0] / k, sy = u.shift[1] / k;
+  const mu = cols.map(v => ((v + .5) * k - set.x) / set.cell - .5), mv = rows.map(v => ((v + .5) * k - set.y) / set.cell - .5);
+  const c0 = Math.floor((cols[0] + Math.min(0, sx)) / S), r0 = Math.max(0, Math.floor((rows[0] + Math.min(0, sy)) / S)), wide = Math.floor((cols[C - 1] + Math.max(0, sx) + 1) / S) - c0 + 1, high = Math.floor((rows[C - 1] + Math.max(0, sy) + 1) / S) - r0 + 1;
+  const src = await Promise.all(Array.from({ length: wide * high }, (_, i) => load(u.ctx, L, r0 + Math.floor(i / wide), (c0 + i % wide + n) % n, picture.read, picture.join)));
+  const px = (c, r) => { const t = src[(Math.floor(r / S) - r0) * wide + Math.floor(c / S) - c0]; return t ? t[(r % S * S + c % S) * 4] : 0; };
+  const much = (r, c) => map[(Math.min(mh - 1, Math.max(0, r)) * mw + Math.min(mw - 1, Math.max(0, c))) * 4 + 1] / 255;
+  const sum = new Float32Array(C * C), share = new Float32Array(C * C);
+  for (let r = 0, q = 0; r < C; r++) {
+    const m = Math.floor(mv[r]), h = mv[r] - m;
+    for (let c = 0; c < C; c++, q++) {
+      const l = Math.floor(mu[c]), w = mu[c] - l, move = (much(m, l) * (1 - w) + much(m, l + 1) * w) * (1 - h) + (much(m + 1, l) * (1 - w) + much(m + 1, l + 1) * w) * h;
+      const X = cols[c] + sx * move, Y = rows[r] + sy * move, a = Math.floor(X), v = Math.floor(Y), g = X - a, f = Y - v;
+      const p0 = px(a, v), p1 = px(a + 1, v), p2 = px(a, v + 1), p3 = px(a + 1, v + 1); if (!p0 && !p1 && !p2 && !p3) continue;
+      sum[q] = (p0 * (1 - g) + p1 * g) * (1 - f) + (p2 * (1 - g) + p3 * g) * f; share[q] = 1;
+    }
+  }
+  return { sum, share };
+}
+async function closeup(id, z, x, y, { mosaics, mask: m, tint, photos: u }) {
   const n = 2 ** z, level = z - 1, rows = C * 2 ** level, at = new Float64Array(C), out = new ImageData(C, C), o = out.data;
   const north = r => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + r) / n)));
   for (let r = 0; r < C; r++) at[r] = Math.min(rows - 1.001, Math.max(0, (.5 - north((r + .5) / C) / Math.PI) * rows - .5));
   const first = Math.floor(at[0] / C), last = Math.floor((at[C - 1] + 1) / C);
   const west = x / n * 360 - 180, east = west + 360 / n, top = north(0) * 180 / Math.PI, foot = north(1) * 180 / Math.PI;
   let gaps = C * C, failed = 0;
-  for (const { url, gain, offset, masked, bounds: [w, s, e, t] } of mosaics) {
+  for (const { url, gain, offset, masked, depth = 99, bounds: [w, s, e, t] } of mosaics) {
     if (!gaps || east <= w || west >= e || top <= s || foot >= t) continue;
     // Rows beyond the mosaic do not exist, and asking for one would fail the whole tile
     const inside = row => 90 - row * 180 / 2 ** level > s && 90 - (row + 1) * 180 / 2 ** level < t;
     let src, soft;
-    try { if (masked) { if (!masks.has(m.url)) masks.set(m.url, readMask(m.url).catch(e => { masks.delete(m.url); throw e; })); soft = await masks.get(m.url); } src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => inside(first + i) && load(url, level, first + i, x, small, null, closeups, '.png'))); } catch { failed++; continue; }
+    try { if (masked) { if (!masks.has(m.url)) masks.set(m.url, readMask(m.url).catch(e => { masks.delete(m.url); throw e; })); soft = await masks.get(m.url); } src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => inside(first + i) && (level > depth ? load(url, level - 1, (first + i) >> 1, x >> 1, small, null, closeups, '.png').then(t => t && finer(t, first + i, x)) : load(url, level, first + i, x, small, null, closeups, '.png')))); } catch { failed++; continue; }
     if (!live.has(id)) return null;
     for (let r = 0; r < C; r++) {
       const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / C) - first], b = src[Math.floor((v + 1) / C) - first];
@@ -384,6 +485,20 @@ async function closeup(id, z, x, y, { mosaics, mask: m, tint }) {
         for (let c = 0; c < 3; c++) o[k + c] = (a[i + c] + (b[j + c] - a[i + c]) * f) * gain + offset;
         o[k + 3] = see; gaps--;
       }
+    }
+  }
+  if (u && (level > 12 || tint) && east > u.bounds[0] && west < u.bounds[2] && top > u.bounds[1] && foot < u.bounds[3]) {
+    // The photos go under what is there; under those, in color, CTX with the same tint
+    for (const under of [level > 12 && photos, tint && groundTone]) {
+      let open = false; for (let i = 3; i < o.length; i += 4) if (o[i] < 255) { open = true; break; }
+      if (open && under) try {
+        const more = await (under === photos ? photos(id, x, at, level, u) : groundTone(x, at, level, u));
+        if (!live.has(id)) return null;
+        if (more) for (let q = 0, i = 0; q < C * C; q++, i += 4) {
+          const top = o[i + 3] / 255, w = Math.min(1, more.share[q]) * (1 - top); if (w < .004) continue;
+          const v = more.sum[q] / more.share[q], a = top + w; o[i] = o[i + 1] = o[i + 2] = (o[i] * top + v * w) / a; o[i + 3] = Math.round(a * 255); gaps = 0;
+        }
+      } catch { failed++; }
     }
   }
   if (failed && gaps === C * C) throw new Error('no close-up');

@@ -22,21 +22,29 @@ window.LAYERS = [
 //     Raise `version` when they are baked anew, or devices keep the ones they saved
 const TREK = 'https://trek.nasa.gov/tiles/Mars/EQ/', END = '/1.0.0/default/default028mm/', CELLS = 8 * 2 ** 14;
 const HIRISE = 'HiRISE: NASA/JPL/University of Arizona/USGS';
+// photos: single HiRISE pictures around the mosaics (tools/hirise_photos), streamed from USGS's public store from zoom 14 on.
+//   list, map: where each lies and which one shows where. Until zoom 14 the Color layer colors CTX there, moved by `shift`
+//   (level 13 pixels) to where the pictures are
+// tint.fine: the tiles, first and last column and row, that also exist at the deepest level
+const photos = (id, shift, bounds) => ({ list: `data/photos-${id}.json`, map: `data/photos-${id}.png`, ctx: ESRI + 'CTX1/MapServer/tile/', shift, bounds });
+const JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
 window.CLOSEUPS = [
   {
-    id: 'jezero', from: 12, depth: 17, closest: 18.5, bounds: [76.7913, 17.5792, 77.7314, 18.6926], note: 'MRO, to 30 cm', credit: HIRISE,
-    mask: { url: 'data/hirise.png', cells: CELLS, x: 11686 * 8, y: 3245 * 8 },
-    tint: { url: 'tiles/jezero/', version: 2, from: 9, depth: 13, low: .45, high: .70, gain: 1.12, bounds: [77.2229, 18.3068, 77.584, 18.6693], note: 'HiRISE, 30 cm' },
+    id: 'jezero', from: 12, depth: 17, closest: 18.5, bounds: JEZERO, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise.png', cells: CELLS, x: 11682 * 8, y: 3224 * 8 },
+    photos: photos('jezero', [7, -9], JEZERO),
+    tint: { url: 'tiles/jezero/', version: 3, from: 9, depth: 13, fine: [11706, 3246, 11722, 3262], low: .45, high: .70, gain: 1.12, bounds: JEZERO, note: 'HiRISE, 25 cm' },
     mosaics: [
       { url: TREK + 'JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first_dd' + END, gain: 1, offset: 0, bounds: [77.2229, 18.3068, 77.584, 18.6693] },
       { url: TREK + 'NES_JEZ_MID_Visible_Mosaic_HiRISE_CTX_HRSC_GCS_MARS_07-10-2018' + END, gain: 1.3, offset: -57, masked: true, bounds: [76.7913, 17.5792, 77.7314, 18.6926] }
     ]
   },
   {
-    id: 'gale', from: 12, depth: 16, closest: 17.5, bounds: [137.1225, -4.9255, 137.7298, -4.249], note: 'MRO, 60 cm', credit: HIRISE,
-    mask: { url: 'data/hirise-gale.png', cells: CELLS, x: 14432 * 8, y: 4289 * 8 },
-    tint: { url: 'tiles/gale/', version: 1, from: 9, depth: 13, low: .30, high: .70, gain: 1, bounds: [137.1225, -4.9255, 137.7298, -4.249], note: 'HiRISE, 60 cm' },
-    mosaics: [{ url: TREK + 'curiosity_hirise_mosaic' + END, gain: .75, offset: 34, masked: true, bounds: [137.1225, -4.9255, 137.7298, -4.249] }]
+    id: 'gale', from: 12, depth: 17, closest: 18.5, bounds: GALE, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-gale.png', cells: CELLS, x: 14422 * 8, y: 4274 * 8 },
+    photos: photos('gale', [-19, -5], GALE),
+    tint: { url: 'tiles/gale/', version: 2, from: 9, depth: 13, fine: [14432, 4289, 14460, 4320], low: .30, high: .70, gain: 1, bounds: GALE, note: 'HiRISE, 25 cm' },
+    mosaics: [{ url: TREK + 'curiosity_hirise_mosaic' + END, gain: .75, offset: 34, masked: true, depth: 16, bounds: [137.1225, -4.9255, 137.7298, -4.249] }]
   }
 ];
 // Height tiles the live server stores damaged, rebuilt around Gale by tools/bake_heights.py. Elsewhere geo-worker.js notices and uses the level above.

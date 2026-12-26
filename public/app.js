@@ -80,7 +80,7 @@
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
   function draw() {
     if (geo) return;
-    geo = new Worker(new URL('geo-worker.js?v=3', document.baseURI));
+    geo = new Worker(new URL('geo-worker.js?v=4', document.baseURI));
     geo.onmessage = ({ data: { id, bitmap, line, error } }) => {
       const j = jobs.get(id); jobs.delete(id);
       if (line) j?.[0](line);
@@ -97,7 +97,7 @@
     const id = ++job, [layerId, z, x, y] = url.slice(6).split('/').map((v, i) => i ? +v : v);
     jobs.set(id, [yes, no, hirise]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
-    if (hirise) { const { mosaics, mask, tint } = OVERLAYS.get(layerId + '-live'); return geo.postMessage({ id, z, x, y, close: { mosaics, mask, tint: layerId.startsWith('hirise-color') && tint } }); }
+    if (hirise) { const { mosaics, mask, tint, photos } = OVERLAYS.get(layerId + '-live'); return geo.postMessage({ id, z, x, y, close: { mosaics, mask, photos, tint: layerId.startsWith('hirise-color') && tint } }); }
     const { url: base, heights, detail } = LAYERS.find(l => l.id === layerId).live;
     geo.postMessage({ id, z, x, y, base, heights, detail });
   }));
@@ -250,7 +250,7 @@
   // Says when the CTX or Color view has turned into HiRISE.
   let sharp = null;
   function closeNote() {
-    const { lng, lat } = map?.getCenter() || {}, seen = (s, from) => s && map.getZoom() > from + .5 ? s : null, a = near(lng, lat), b = tinted(lng, lat), on = map && seen(a, a?.from), color = map && seen(b, b?.tint.from);
+    const { lng, lat } = map?.getCenter() || {}, seen = (s, from) => s && map.getZoom() > from + .5 ? s : null, a = near(lng, lat), b = tinted(lng, lat), on = map && seen(a, near(lng, lat, 0) ? a?.from : 13), color = map && seen(b, b?.tint.from);
     const now = `${on?.id} ${color?.id}`; if (now === sharp) return; sharp = now;
     const l = LAYERS.find(l => l.id === 'ctx'), lit = (on && (layer === 'ctx' || blend > 0)) || (color && layer === 'color');
     $('#layer-color small').textContent = color ? color.tint.note : LAYERS.find(l => l.id === 'color').note;

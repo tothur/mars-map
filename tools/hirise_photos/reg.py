@@ -1,0 +1,60 @@
+"""Lines each photo up, slope by slope. Results are kept per photo in fit/, so it can be stopped and started"""
+import os; os.environ['OMP_NUM_THREADS']='1'
+import sys,glob,pickle,time,json,numpy as np
+from scipy import ndimage as nd
+from multiprocessing import Pool
+from common import *
+site=sys.argv[1]; X0,Y0,W,H=grid(site); RH=np.load(f'hp_{site}.npy',mmap_mode='r'); import scipy.fft as sf; F=lambda a,s=None:sf.rfft2(a,s); IF=lambda a,s:sf.irfft2(a,s)
+def hp(q,ok,s=6):
+    k=ok.astype(np.float32); d=np.where(ok,q-nd.gaussian_filter(np.where(ok,q,0),s)/(nd.gaussian_filter(k,s)+1e-6),0); sd=np.sqrt(nd.gaussian_filter(d*d,s*3)/(nd.gaussian_filter(k,s*3)+1e-6))+1e-6; return np.where(ok,np.clip(d/sd,-3,3),0).astype(np.float32)
+def place(z):
+    sx,ox,sy,oy=z['t']; lo,la=[np.degrees(v/Rm) for v in(ox,oy)]; return (lo%360+180)/D-X0,(90-la)/D-Y0,*[abs(np.degrees(v/Rm))/D for v in(sx,sy)]
+def load(n,shift=None,bands=(0,),P=60):
+    z=np.load(f'pic/{n}.npz'); a=z['a']; c0,r0,kx,ky=place(z)
+    ya,yb=max(0,int(r0)-P),min(H,int(r0+a.shape[1]*ky)+P); xa,xb=max(0,int(c0)-P),min(W,int(c0+a.shape[2]*kx)+P)
+    if yb-ya<80 or xb-xa<80: return None
+    ok=nd.binary_erosion((a>0).all(0),iterations=4).astype(np.float32); yy,xx=np.mgrid[ya:yb,xa:xb].astype(np.float32); dy,dx=shift(yy,xx) if shift else (0,0)
+    c=[(yy+dy+.5-r0)/ky-.5,(xx+dx+.5-c0)/kx-.5]; good=nd.map_coordinates(ok,c,order=1)>.99; s,o=z['s']
+    return (ya,yb,xa,xb),[np.where(good,nd.map_coordinates(a[b].astype(np.float32),c,order=1)*s+o,0) for b in bands],good
+os.makedirs('fit',exist_ok=True)
+def match(n):
+    f=f'fit/{site}_{n}.pkl'
+    if os.path.exists(f): return pickle.load(open(f,'rb'))
+    v=match_(n); pickle.dump(v,open(f+'.p','wb')); os.rename(f+'.p',f); return v
+def match_(n):
+    try: g=load(n)
+    except Exception as e: return n,None,str(e)[:60]
+    if g is None or g[2].sum()<20000: return n,None,'outside'
+    (ya,yb,xa,xb),(r,),ok=g; q=hp(r,ok); R=np.asarray(RH[ya:yb,xa:xb]).astype(np.float32)/42; M=90; h2=lambda v:v[:v.shape[0]//2*2,:v.shape[1]//2*2].reshape(v.shape[0]//2,2,v.shape[1]//2,2).mean((1,3)); R2,q2=h2(R),h2(q); s=[sf.next_fast_len(v+M,True) for v in q2.shape]
+    cc=IF(F(R2,s)*np.conj(F(q2,s)),s); m2=M//2; w=np.roll(cc,(m2,m2),(0,1))[:2*m2+1,:2*m2+1]; i=np.unravel_index(w.argmax(),w.shape); gy,gx=2*(int(i[0])-m2),2*(int(i[1])-m2); score=float((w.max()-np.median(w))/(w.std()+1e-9))
+    if score<8: return n,None,f'score {score:.1f}'
+    B,S=64,26; o=S+B+M+1; Q,Z0,OK=np.pad(q,o),np.pad(R,o),np.pad(ok,o); p=[]
+    for y in range(B//2,q.shape[0]-B//2,72):
+        for x in range(B//2,q.shape[1]-B//2,72):
+            a=np.s_[o+y-B:o+y+B,o+x-B:o+x+B]
+            if OK[a].mean()<.45: continue
+            T=Q[a]; Z=Z0[o+y-B+gy-S:o+y+B+gy+S,o+x-B+gx-S:o+x+B+gx+S]
+            if Z.shape!=(2*B+2*S,)*2: continue
+            cc=IF(F(Z)*np.conj(F(T,Z.shape)),Z.shape)[:2*S+1,:2*S+1]; j=np.unravel_index(cc.argmax(),cc.shape); k=(j[0]-S,j[1]-S)
+            if max(map(abs,k))>=S: continue
+            sub=[]
+            for ax in(0,1):
+                l,h=[cc[tuple(j[z]+(d if z==ax else 0) for z in(0,1))] for d in(-1,1)]; sub.append(.5*(l-h)/(l-2*cc[j]+h-1e-9))
+            zz=Z[j[0]:j[0]+2*B,j[1]:j[1]+2*B]*OK[a]; p.append((y+ya+gy,x+xa+gx,gy+k[0]+sub[0],gx+k[1]+sub[1],(zz*T).sum()/np.sqrt((zz**2).sum()*(T**2).sum()+1e-9)))
+    p=np.array(p); 
+    if len(p)<4: return n,None,'few'
+    N=len(p); p=p[p[:,4]>.25]
+    if len(p)<4: return n,None,'weak'
+    med=np.median(p[:,2:4],0); p=p[(np.abs(p[:,2:4]-med)<26).all(1)]; near=np.hypot(p[:,None,0]-p[None,:,0],p[:,None,1]-p[None,:,1])<130
+    mid=np.array([np.median(p[a,2:4],0) for a in near]); good=(np.hypot(*(p[:,2:4]-mid).T)<3)&(near.sum(1)>3); q=p[good]
+    if len(q)<4: return n,None,'scattered'
+    return n,dict(pts=q.astype(np.float32),share=len(q)/N,ncc=float(np.median(q[:,4])),med=med,rms=float(np.sqrt((np.hypot(*(p[:,2:4]-mid)[good].T)**2).mean()))),'ok'
+if __name__=='__main__':
+    w,s,e,n=BOXES[site]; J=[]
+    for x,c,g in json.load(open('foot.json')):
+        c=np.array(c)
+        if 'RED' in x and np.ptp(c[:,0])<1 and c[:,0].max()>w and c[:,0].min()<e and c[:,1].max()>s and c[:,1].min()<n: J.append(x.rstrip('/').split('/')[-1])
+    J=sorted(set(J)); t=time.time()
+    with Pool(2) as p: R=list(p.imap_unordered(match,J))
+    pickle.dump({a:b for a,b,c in R},open(f'fit_{site}.pkl','wb')); ok=[b for a,b,c in R if b]
+    print(site,len(J),'ok',len(ok),round(time.time()-t),'s; share',np.percentile([b['share'] for b in ok],[0,10,50]).round(2),'ncc',np.percentile([b['ncc'] for b in ok],[0,10,50]).round(2),'rms px',np.percentile([b['rms'] for b in ok],[50,90,100]).round(2)); print([(a,c) for a,b,c in R if not b][:25])
