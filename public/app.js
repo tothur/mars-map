@@ -26,6 +26,7 @@
     const g = Object.assign(document.createElement('canvas'), { width: b.width, height: b.height }).getContext('2d');
     g.drawImage(b, 0, 0); site.real = g.getImageData(0, 0, b.width, b.height);
   }).catch(e => console.warn('No HiRISE:', e.message))));
+  const GROUND = LAYERS.find(l => l.id === 'elevation').live ? 9 : DEM;   // deepest heights for the 3D terrain: 200 m from the server
   const DEEP = 14;                                                // closest zoom, except where there is HiRISE
   const STARTERS = ['perseverance-rover', 'curiosity-rover', 'zhurong-rover', 'perseverance', 'curiosity', 'olympus-mons', 'valles-marineris', 'gale', 'jezero', 'hellas-planitia', 'syrtis-major-planum', 'noctis-labyrinthus', 'korolev'];
 
@@ -42,21 +43,35 @@
   const lend = bitmap => { setTimeout(() => bitmap.close(), 1000); return { data: bitmap }; };
 
   // ---- Shipped tiles: sheets of 2048 px, fetched and cut off the main thread by sheet-worker.js
+  const SMALL = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900;    // phones and tablets keep fewer decoded tiles
   let cutter, cuts = new Map(), cut = 0;
-  const ask = (path, x, y, size, signal) => new Promise((yes, no) => {
+  const ask = (path, x, y, size, signal, part) => new Promise((yes, no) => {
     if (!cutter) {
-      cutter = new Worker(new URL('sheet-worker.js', document.baseURI));
+      cutter = new Worker(new URL('sheet-worker.js?v=2', document.baseURI));
       cutter.onmessage = ({ data }) => { const c = cuts.get(data.id); cuts.delete(data.id); if (!c) data.bitmap?.close(); else if (data.error) c[1](new Error(data.error)); else c[0](data); };
       cutter.onerror = e => { for (const c of cuts.values()) c[1](new Error(e.message || 'sheet worker')); cuts.clear(); };
-      cutter.postMessage({ room: navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900 ? 5 : 8 });
+      cutter.postMessage({ room: SMALL ? 5 : 8 });
     }
     const id = ++cut; cuts.set(id, [yes, no]);
     signal?.addEventListener('abort', () => { if (cuts.delete(id)) { cutter.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
-    cutter.postMessage({ id, path: new URL(`tiles/${path}.webp`, document.baseURI).href, x, y, size });
+    cutter.postMessage({ id, path: new URL(`tiles/${path}.webp`, document.baseURI).href, x, y, size, part });
   });
   // Pictures are cut to 512 px, a quarter as many tiles to draw as 256: a 512 px tile at zoom z has the pixels of sheet level z + 1.
   maplibregl.addProtocol('sheet', async ({ url }, abort) => {
     const [set, z, x, y] = url.slice(8).split('/').map((v, i) => i ? +v : v), size = set === 'dem' ? 256 : 512, n = SHEET * 256 / size;
+    if (set === 'dem' && z > DEM) {
+      // Without heights the ground is flat, so give the server half a second, then start from the shipped ones and swap later.
+      if (!liveOff) {
+        const sharper = ground(z, x, y, abort.signal), key = `${z}/${x}/${y}`; let late = false;
+        sharper.then(bitmap => { if (late) { bitmap.close(); swap(key, { z, x, y }); } }, () => { });
+        const bitmap = await Promise.race([sharper.catch(() => null), new Promise(r => setTimeout(r, 500))]);
+        if (abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        if (bitmap) { swapped.delete(key); return { data: bitmap }; }
+        late = true;
+      }
+      const up = z - DEM, s = 256 >> up, X = x * s, Y = y * s, W = SHEET * 256;                // no server: the shipped heights, enlarged
+      return lend((await ask(`dem/${DEM}/${Math.floor(X / W)}_${Math.floor(Y / W)}`, X % W, Y % W, s, abort.signal, 256)).bitmap);
+    }
     const { bitmap } = await ask(`${set}/${size === 512 ? z + 1 : z}/${Math.floor(x / n)}_${Math.floor(y / n)}`, x % n * size, y % n * size, size, abort.signal);
     return lend(bitmap);
   });
@@ -65,7 +80,7 @@
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
   function draw() {
     if (geo) return;
-    geo = new Worker(new URL('geo-worker.js?v=2', document.baseURI));
+    geo = new Worker(new URL('geo-worker.js?v=3', document.baseURI));
     geo.onmessage = ({ data: { id, bitmap, line, error } }) => {
       const j = jobs.get(id); jobs.delete(id);
       if (line) j?.[0](line);
@@ -73,7 +88,7 @@
       else { if (!j?.[2] && ++bad >= 4 && !good) noLive(); j?.[1](new Error(error)); }
     };
     geo.onerror = () => noLive();
-    geo.postMessage({ ramp: RAMP, mended: window.MENDED });
+    geo.postMessage({ ramp: RAMP, mended: window.MENDED, room: SMALL ? 40 : 72 });
   }
   maplibregl.addProtocol('geo', ({ url }, abort) => new Promise((yes, no) => {
     const hirise = url.startsWith('geo://hirise');
@@ -83,9 +98,20 @@
     jobs.set(id, [yes, no, hirise]);
     abort.signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
     if (hirise) { const { mosaics, mask, tint } = OVERLAYS.get(layerId + '-live'); return geo.postMessage({ id, z, x, y, close: { mosaics, mask, tint: layerId.startsWith('hirise-color') && tint } }); }
-    const { url: base, heights } = LAYERS.find(l => l.id === layerId).live;
-    geo.postMessage({ id, z, x, y, base, heights });
+    const { url: base, heights, detail } = LAYERS.find(l => l.id === layerId).live;
+    geo.postMessage({ id, z, x, y, base, heights, detail });
   }));
+  const swapped = new Set(); let swaps = [], soon;
+  function swap(key, tile) {                                        // once per tile, a few at a time: each swap redraws the ground
+    if (swapped.has(key)) return; swapped.add(key); swaps.push(tile);
+    soon ||= setTimeout(() => { soon = 0; const all = swaps; swaps = []; if (map?.getSource('dem')) map.refreshTiles('dem', all); }, 250);
+  }
+  const ground = (z, x, y, signal) => new Promise((yes, no) => {
+    draw();
+    const id = ++job; jobs.set(id, [({ data }) => yes(data), no, true]);
+    signal.addEventListener('abort', () => { if (jobs.delete(id)) { geo.postMessage({ cancel: id }); no(new DOMException('Aborted', 'AbortError')); } });
+    geo.postMessage({ id, z, x, y, base: LAYERS.find(l => l.id === 'elevation').live.url, ground: true });
+  });
   // The servers cannot be reached (offline, or a page that may not load from other sites): stay on the shipped tiles and say so.
   function noLive() {
     if (liveOff) return; liveOff = true;
@@ -105,6 +131,17 @@
     const { pixels: d } = await ask(`dem/${z}/${Math.floor(x0 / S)}_${Math.floor(y0 / S)}`, x0 % S, y0 % S), h = i => d[i * 4] * 256 + d[i * 4 + 1] - 10000;
     const fx = clamp(X - x0, 0, 1), fy = clamp(Y - y0, 0, 1);
     return (h(0) * (1 - fx) + h(1) * fx) * (1 - fy) + (h(2) * (1 - fx) + h(3) * fx) * fy;
+  }
+  // The same from the live grid, at the level the Elevation layer shows there. `show` gets the shipped height first if that takes a while.
+  async function exact(lng, lat, zoom, show) {
+    const live = LAYERS.find(l => l.id === 'elevation').live, z = clamp(Math.round(zoom) - 1, 0, live?.depth ?? 0);
+    if (liveOff || z < 5) return show(await height(lng, lat, zoom + 1));
+    draw();
+    let done = false;
+    const sharper = new Promise((yes, no) => { const id = ++job; jobs.set(id, [yes, no, true]); setTimeout(() => { if (jobs.delete(id)) no(new Error('slow')); }, 15000); geo.postMessage({ id, z, base: live.url, points: [[lng, clamp(lat, -89.9, 89.9)]] }); })
+      .then(([h]) => { if (!isFinite(h)) throw new Error('no height'); done = true; show(h); return true; }).catch(() => false);
+    if (await Promise.race([sharper, new Promise(r => setTimeout(r, 150))])) return;
+    const h = await height(lng, lat, zoom + 1); if (!done) show(h);
   }
   const metres = m => `${m < 0 ? '−' : ''}${Math.abs(Math.round(m / 10) * 10).toLocaleString('en')} m`;
   const place = (lng, lat) => `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? 'S' : 'N'}, ${((lng % 360 + 360) % 360).toFixed(2)}° E`;
@@ -148,7 +185,7 @@
       ...Object.fromEntries(LAYERS.map(l => [l.id, { type: 'raster', tiles: [`sheet://${l.id}/{z}/{x}/{y}`], tileSize: 512, maxzoom: l.shipped - 1 }])),
       ...Object.fromEntries(LAYERS.filter(l => l.live).map(l => [l.id + '-live', { type: 'raster', tiles: [`geo://${l.id}/{z}/{x}/{y}`], tileSize: 512, minzoom: l.shipped, maxzoom: l.live.depth + 1 }])),
       ...Object.fromEntries([...OVERLAYS].map(([i, s]) => [i, { type: 'raster', tiles: [`geo://${i.slice(0, -5)}/{z}/{x}/{y}`], tileSize: 256, minzoom: s.from, maxzoom: s.depth + 1, bounds: i.startsWith('hirise-color') ? s.tint.bounds : s.bounds }])),
-      dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: DEM, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
+      dem: { type: 'raster-dem', tiles: ['sheet://dem/{z}/{x}/{y}'], tileSize: 256, maxzoom: GROUND, encoding: 'custom', redFactor: 256, greenFactor: 1, blueFactor: 0, baseShift: 10000 },
       names: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
       mark: { type: 'geojson', maxzoom: 12, data: { type: 'FeatureCollection', features: [] } },
       paths: { type: 'geojson', maxzoom: 18, data: { type: 'FeatureCollection', features: [] } },  // as deep as the map: relief leaves out lines from enlarged tiles
@@ -442,7 +479,7 @@
     const t = ++turn;
     $('#pos').textContent = place(p.lng, p.lat);
     if (!settled) return;
-    try { const h = await height(p.lng, p.lat, map.getZoom() + 1); if (t === turn) { $('#ele').textContent = metres(h); $('#ramp i').style.left = clamp((h + 8200) / 295, 0, 100) + '%'; } } catch { if (t === turn) $('#ele').textContent = ''; }
+    try { await exact(p.lng, p.lat, map.getZoom(), h => { if (t !== turn) return; $('#ele').textContent = metres(h); $('#ramp i').style.left = clamp((h + 8200) / 295, 0, 100) + '%'; }); } catch { if (t === turn) $('#ele').textContent = ''; }
   }
   function dist(a, b) { const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); }
   function drawScale() {
@@ -590,7 +627,7 @@
     card.querySelector('.all')?.addEventListener('click', () => visit(n));
     card.querySelector('.now')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
     card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
-    if (n.kind !== 'rover') height(n.lon, n.lat, DEM).then(h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
+    if (n.kind !== 'rover') exact(n.lon, n.lat, 8, h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
   }
   // ---- Measure: taps make a line, the card shows its length and the heights along it

@@ -24,10 +24,10 @@ The layout follows the space it gets, so it fits both screens and Split View. Fo
 | Layer | Source | Shipped in `tiles/` | Live when zoomed in |
 |---|---|---|---|
 | Elevation | MGS MOLA, 463 m heights, shaded and colored here; close up, the USGS blend of MOLA with Mars Express HRSC stereo | to 650 m per pixel | to 200 m, Esri |
-| Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | to 232 m, Esri |
+| Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | Viking to 232 m, then its color on CTX's 5 m detail, Esri |
 | CTX | Murray Lab global mosaic V01 | to 1.3 km | to 5 m, Esri |
 
-The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the shipped MOLA heights (2.6 km).
+The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the same grid when zoomed in, and the shipped MOLA heights otherwise.
 
 Close up in and around Jezero crater, CTX turns into HiRISE at up to 30 cm per pixel, from NASA Trek (`CLOSEUPS` in `sources.js`). Two mosaics are merged: the USGS 25 cm one made for the Perseverance landing on top, and around it JPL's wider one (76.8 to 77.7° E, 17.6 to 18.7° N: Jezero, Midway, northeast Syrtis), shown only where `data/hirise.png` says it is real HiRISE (55% of that box) and not CTX or HRSC filler. The two disagree by about 30 m where they meet. The map zooms further in there than elsewhere, and cards of places inside have a HiRISE button.
 
@@ -36,6 +36,12 @@ In Jezero the Color layer turns into HiRISE too, in color close to natural. It d
 Gale crater has the same around Curiosity's landing site, its route and the foot of Mount Sharp (137.1 to 137.7° E, 4.2 to 4.9° S), at 60 cm per pixel: Trek's Curiosity mosaic, shown on the half of it that `data/hirise-gale.png` marks as real HiRISE. Its color comes from 125 pictures, lined up slope by slope. There 32% of the ground had no color picture. Tint follows brightness in Gale (dark sand is bluer, bright dust redder), so the estimate uses that too; the same test puts it within about 1 step in 255, and under 3 for 95% of pixels.
 
 Some of that server's 200 m height tiles are damaged: they hold another place's heights or do not open, most of them around 100 to 180° E near the equator. `geo-worker.js` therefore compares every height tile with the shipped MOLA heights and, where one is wrong, uses the level above (400 m). Around Gale, `tiles/heights/` has 28 tiles rebuilt at full detail from USGS's original by `tools/bake_heights.py` (listed as `MENDED` in `sources.js`).
+
+CTX is damaged there too: many tiles at levels 5, 8 and 9 are cut off or show another place. Those down to level 10 are compared with the shipped CTX and put together from finer tiles where they are wrong.
+
+Close up, the Color layer is CTX tinted with Viking: both are averaged over cells of 2.6 km, and the difference turns CTX's grey into Viking's color (`colorize` in `geo-worker.js`). So shapes are real to about 5 m, but color is not finer than those cells, and in Viking's deep shadows it is a typical Mars tone.
+
+The 3D terrain and the height readout use the same 200 m heights when zoomed in. Until the server answers, or without it, the terrain starts from the shipped 2.6 km heights.
 
 Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps working on the shipped tiles and the layer buttons show the lower resolution.
 

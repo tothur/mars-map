@@ -3,11 +3,25 @@
 // Only rows differ, so each output row is a blend of two source rows.
 const S = 512, cache = new Map(), closeups = new Map(), live = new Map();
 
+// The server fails on about one tile in 75, every time, and without the header that lets a page see why: it looks like a lost connection.
+// So one more try, then null: the tile is mended like a damaged one. But if nothing at all gets through, it is the connection, and that is an error.
+let lost = 0, room = 72;
+async function pull(url) {
+  for (let turn = 0; ; turn++) {
+    try { const r = await fetch(url); lost = 0; return r; } catch (e) {
+      if (++lost > 8 || navigator.onLine === false) throw e;
+      if (turn) return null;
+      await new Promise(r => setTimeout(r, 400));
+    }
+  }
+}
+
 function load(base, level, row, col, read, join, store = cache, end = '') {
   const url = `${base}${level}/${row}/${col}${end}`, cache = store;
   let p = cache.get(url);
   if (p) cache.delete(url);
   else if (read === heightGrid.read) p = heightTile(base, level, row, col);
+  else if (base.includes('/CTX1/')) p = ctxTile(base, level, row, col);
   else p = fetch(url).then(async r => {
     if (r.status === 404) return null;                       // nothing there
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -20,7 +34,7 @@ function load(base, level, row, col, read, join, store = cache, end = '') {
   });
   cache.set(url, p);
   p.catch(() => cache.delete(url));
-  if (cache.size > (store === closeups ? 160 : 48)) cache.delete(cache.keys().next().value);
+  if (cache.size > (store === closeups ? 160 : room)) cache.delete(cache.keys().next().value);
   return p;
 }
 
@@ -38,8 +52,107 @@ const picture = {
       for (let c = 0; c < 4; c++, k++) o[k] = (t[i + c] + t[i + c + 4] + t[i + c + S * 4] + t[i + c + S * 4 + 4]) / 4;
     }
     return o;
+  },
+  // The quarter of a coarser tile that this one covers, drawn finer
+  part(p, row, col) {
+    const o = new Uint8ClampedArray(S * S * 4), at = i => { const v = Math.min(S - 1.001, Math.max(0, i / 2 - .25)); return [Math.floor(v), v % 1]; };
+    for (let y = 0, k = 0; y < S; y++) {
+      const [v, f] = at(y + (row & 1) * S), a = v * S, b = a + S;
+      for (let x = 0; x < S; x++) { const [u, g] = at(x + (col & 1) * S); for (let c = 0; c < 4; c++, k++) o[k] = (p[(a + u) * 4 + c] * (1 - g) + p[(a + u + 1) * 4 + c] * g) * (1 - f) + (p[(b + u) * 4 + c] * (1 - g) + p[(b + u + 1) * 4 + c] * g) * f; }
+    }
+    return o;
   }
 };
+
+// ---- CTX: the server's store is damaged here too. At levels 5, 8 and 9 up to a third of the tiles are cut off, and more show another
+// place. So those down to level 10 are compared with the CTX the app ships (1.3 km a pixel). Sound ones match it almost everywhere.
+const greys = new Map(), WIDE = 16384, SIDE = 2048;
+function grey(x, y) {
+  const name = `${x}_${y}`;
+  let p = greys.get(name);
+  if (p) greys.delete(name);
+  else p = fetch(`tiles/ctx/6/${name}.webp`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(b => createImageBitmap(b)).then(b => {
+    const g = new OffscreenCanvas(SIDE, 256).getContext('2d', { willReadFrequently: true }), o = new Uint8Array(SIDE * SIDE);
+    for (let t = 0, k = 0; t < SIDE; t += 256) { g.drawImage(b, 0, -t); const d = g.getImageData(0, 0, SIDE, 256).data; for (let i = 0; i < d.length; i += 4) o[k++] = d[i]; }
+    b.close(); return o;
+  });
+  greys.set(name, p); p.catch(() => greys.delete(name));
+  if (greys.size > 4) greys.delete(greys.keys().next().value);
+  return p;
+}
+async function fits(p, level, row, col) {
+  const size = 180 / 2 ** level, spots = [], need = new Map();
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+    const lat = 90 - (row + (j + .5) / 16) * size; if (Math.abs(lat) > 84.9) continue;
+    const X = (col + (i + .5) / 16) * size / 360 * WIDE - .5, Y = (.5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI / 2) * WIDE - .5, x = Math.floor(X), y = Math.floor(Y), f = X - x, g = Y - y;
+    let sum = 0; for (let v = 1; v < 32; v += 3) for (let u = 1; u < 32; u += 3) sum += p[((j * 32 + v) * S + i * 32 + u) * 4];
+    const four = [[x, y, (1 - f) * (1 - g)], [x + 1, y, f * (1 - g)], [x, y + 1, (1 - f) * g], [x + 1, y + 1, f * g]].map(([a, b, w]) => {
+      a = (a + WIDE) % WIDE; const sx = a >> 11, sy = b >> 11, key = sx * 8 + sy; if (!need.has(key)) need.set(key, grey(sx, sy)); return [key, (b & 2047) * SIDE + (a & 2047), w];
+    });
+    spots.push([(j >> 1) * 8 + (i >> 1), sum / 121, four]);
+  }
+  const got = new Map(); try { for (const [k, v] of need) got.set(k, await v); } catch { return true; }
+  const a = new Float64Array(64), b = new Float64Array(64), n = new Uint8Array(64);
+  for (const [k, v, four] of spots) { a[k] += v; n[k]++; for (const [key, i, w] of four) b[k] += got.get(key)[i] * w; }
+  const off = []; let N = 0, sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+  for (let k = 0; k < 64; k++) if (n[k]) { const u = a[k] / n[k], v = b[k] / n[k]; off.push(Math.abs(u - v)); N++; sa += u; sb += v; aa += u * u; bb += v * v; ab += u * v; }
+  if (!N) return true;
+  const alike = (N * ab - sa * sb) / Math.sqrt(Math.max(1e-9, (N * aa - sa * sa) * (N * bb - sb * sb)));
+  return !(off.sort((x, y) => x - y)[N >> 1] > 6 && alike < .8);
+}
+async function ctxTile(base, level, row, col) {
+  const sound = async (l, r, c) => {
+    const q = await pull(`${base}${l}/${r}/${c}`);
+    if (q?.status === 404) return null;
+    if (q?.ok) { let p; try { p = await picture.read(q); } catch { } if (p && (l > 10 || await fits(p, l, r, c))) return p; }
+    if (l > 9) return null;
+    const four = await Promise.all([0, 1, 2, 3].map(i => sound(l + 1, 2 * r + (i >> 1), 2 * c + (i & 1))));
+    return four.every(Boolean) ? picture.join(four) : null;
+  };
+  const p = await sound(level, row, col);
+  if (p || level < 6) return p;
+  const up = await load(base, level - 1, row >> 1, col >> 1, picture.read, picture.join);    // softer, but the right place
+  return up && picture.part(up, row, col);
+}
+
+// ---- Color close up: CTX has the detail, Viking the color. Both are averaged over cells of 2.6 km, and how they differ there,
+// blended from cell to cell, turns CTX's grey into Viking's color and brightness.
+const CELL = 16, ACROSS = S / CELL, FROM = 7, tones = new Map(), USUAL = [1.22, .92, .86];
+function tone(viking, ctx, row, col) {
+  const name = row + '/' + col;
+  let p = tones.get(name);
+  if (p) tones.delete(name);
+  else p = Promise.all([load(viking, FROM, row, col, picture.read, picture.join), load(ctx, FROM, row, col, picture.read, picture.join)]).then(([v, g]) => {
+    const o = new Float32Array(ACROSS * ACROSS * 3);
+    if (!v || !g) throw new Error('no color');
+    for (let j = 0, k = 0; j < ACROSS; j++) for (let i = 0; i < ACROSS; i++, k += 3) {
+      const t = [0, 0, 0]; let l = 0;
+      for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) { const q = ((j * CELL + y) * S + i * CELL + x) * 4; l += g[q]; for (let c = 0; c < 3; c++) t[c] += v[q + c]; }
+      const N = CELL * CELL, mean = (t[0] + t[1] + t[2]) / 3 / N, light = Math.min(1.6, Math.max(.5, (mean / Math.max(8, l / N)) ** .6));   // gently: the sun stood elsewhere for Viking
+      const sure = Math.min(1, Math.max(0, (mean - 15) / 55));                     // Viking's deep shadow has no true color: take the usual one there
+      for (let c = 0; c < 3; c++) o[k + c] = light * (t[c] / N / Math.max(1, mean) * sure + USUAL[c] * (1 - sure));
+    }
+    return o;
+  });
+  tones.set(name, p); p.catch(() => tones.delete(name));
+  if (tones.size > 64) tones.delete(tones.keys().next().value);
+  return p;
+}
+async function colorize({ data: o }, level, x, at, viking, ctx) {
+  const k = ACROSS / S / 2 ** (level - FROM), cols = ACROSS * 2 ** (FROM + 1), rows = ACROSS * 2 ** FROM, left = (x * S + .5) * k - .5;
+  const x0 = Math.floor(left), y0 = Math.max(0, Math.floor((at[0] + .5) * k - .5)), w = Math.floor(left + (S - 1) * k) + 2 - x0, h = Math.min(rows - 1, Math.floor((at[S - 1] + .5) * k - .5) + 1) - y0 + 1;
+  const near = new Float32Array(w * h * 3), need = new Map();
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, name = (r >> 5) + '/' + (c >> 5); if (!need.has(name)) need.set(name, tone(viking, ctx, r >> 5, c >> 5)); }
+  const got = new Map(await Promise.all([...need].map(async ([n, p]) => [n, await p])));
+  for (let j = 0, q = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, t = got.get((r >> 5) + '/' + (c >> 5)), m = ((r & 31) * ACROSS + (c & 31)) * 3; near[q++] = t[m]; near[q++] = t[m + 1]; near[q++] = t[m + 2]; }
+  for (let r = 0; r < S; r++) {
+    const Y = Math.min(h - 1, Math.max(0, (at[r] + .5) * k - .5 - y0)), v = Math.min(h - 2, Math.floor(Y)), f = h > 1 ? Y - v : 0, a0 = Math.max(0, v) * w * 3, b0 = h > 1 ? a0 + w * 3 : a0;
+    for (let c = 0; c < S; c++) {
+      const X = left + c * k - x0, u = Math.floor(X), g = X - u, a = a0 + u * 3, b = b0 + u * 3, q = (r * S + c) * 4, l = o[q];
+      for (let n = 0; n < 3; n++) o[q + n] = l * ((near[a + n] * (1 - g) + near[a + n + 3] * g) * (1 - f) + (near[b + n] * (1 - g) + near[b + n + 3] * g) * f);
+    }
+  }
+}
 
 // ---- Heights: the same colors and lighting as shade() in tools/bake_tiles.py
 const G = 513;                                              // samples along a height tile, spread evenly over it
@@ -120,7 +233,8 @@ async function heightTile(base, level, row, col) {
         const d = g.getImageData(0, 0, G, G).data; return Float32Array.from({ length: G * G }, (_, i) => d[i * 4] * 256 + d[i * 4 + 1] - 10000);
       }
     }
-    const q = await fetch(base + name);
+    const q = await pull(base + name);
+    if (!q) return undefined;
     if (q.status === 404) return null;
     if (!q.ok) throw new Error('HTTP ' + q.status);
     let p; try { p = await heightGrid.read(q); } catch { }
@@ -137,38 +251,63 @@ async function heightTile(base, level, row, col) {
   return heightGrid.part(up, row, col);
 }
 
+// One pixel more on every side, from the tiles beside this one, so that the light falls the same on both sides of an edge
 async function relief(id, z, x, y, base) {
-  const n = 2 ** z, level = z - 1, down = 2 ** level, rows = G * down, at = new Float64Array(S), ground = new Float64Array(S);
-  for (let r = 0; r < S; r++) {
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r + .5) / S) / n)));
+  const n = 2 ** z, level = z - 1, rows = G * 2 ** level, W = S + 2, at = new Float64Array(W), ground = new Float64Array(S);
+  for (let r = 0; r < W; r++) {
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r - .5) / S) / n)));
     at[r] = Math.min(rows - 1.001, Math.max(0, (.5 - lat / Math.PI) * rows - .5));
-    ground[r] = 2 * Math.PI * 3396190 / (S * n) * Math.cos(lat);                                            // metres per output pixel
+    if (r && r <= S) ground[r - 1] = 2 * Math.PI * 3396190 / (S * n) * Math.cos(lat);                       // metres per output pixel
   }
-  const first = Math.floor(at[0] / G), last = Math.floor((at[S - 1] + 1) / G);
-  const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(base, level, first + i, x, heightGrid.read, heightGrid.join)));
+  const first = Math.floor(at[0] / G), inner = Math.floor(at[1] / G), last = Math.floor((at[S] + 1) / G), end = Math.floor((at[W - 1] + 1) / G);
+  const column = (col, must) => Promise.all(Array.from({ length: end - first + 1 }, (_, i) => {
+    const p = load(base, level, first + i, (col + n) % n, heightGrid.read, heightGrid.join);
+    return must && first + i >= inner && first + i <= last ? p : p.catch(() => null);
+  }));
+  const [west, src, east] = await Promise.all([column(x - 1), column(x, true), column(x + 1)]);
   if (!live.has(id)) return null;
-  if (src.some(s => !s)) throw new Error('no heights');
-  const e = new Float32Array(S * S);
-  for (let r = 0, k = 0; r < S; r++) {
-    const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / G) - first], b = src[Math.floor((v + 1) / G) - first];
-    const i = v % G * G, j = (v + 1) % G * G;
-    for (let c = 0; c < S; c++, k++) {
-      const u = (c + .5) * G / S - .5, w = Math.floor(u), g = u - w;
-      e[k] = (a[i + w] * (1 - g) + a[i + w + 1] * g) * (1 - f) + (b[j + w] * (1 - g) + b[j + w + 1] * g) * f;
+  for (let i = inner; i <= last; i++) if (!src[i - first]) throw new Error('no heights');
+  const e = new Float32Array(W * W);
+  for (let r = 0, k = 0; r < W; r++) {
+    const v = Math.floor(at[r]), f = at[r] - v, t = Math.floor(v / G) - first, d = Math.floor((v + 1) / G) - first, i = v % G * G, j = (v + 1) % G * G;
+    for (let c = 0; c < W; c++, k++) {
+      const u = (c - .5) * G / S - .5 + (c ? c > S ? -G : 0 : G), w = Math.min(G - 2, Math.max(0, Math.floor(u))), g = u - w, side = c ? c > S ? east : src : west, a = side[t], b = side[d];
+      e[k] = a && b ? (a[i + w] * (1 - g) + a[i + w + 1] * g) * (1 - f) + (b[j + w] * (1 - g) + b[j + w + 1] * g) * f : NaN;
     }
   }
+  // Nothing beside it: carry the slope on
+  for (let i = 0; i < W; i++) for (const [k, d] of [[i * W, 1], [i * W + W - 1, -1], [i, W], [(W - 1) * W + i, -W]]) if (isNaN(e[k])) e[k] = 2 * e[k + d] - e[k + 2 * d];
   const out = new ImageData(S, S), o = out.data;
-  for (let r = 0, k = 0; r < S; r++) {
-    const up = r ? S : 0, dn = r < S - 1 ? S : 0, ky = 1 / ((up + dn) / S * ground[r]);
-    for (let c = 0; c < S; c++, k++) {
-      const l = c ? 1 : 0, t = c < S - 1 ? 1 : 0;
-      const dx = (e[k + t] - e[k - l]) / ((l + t) * ground[r]), dy = (e[k - up] - e[k + dn]) * ky, len = Math.sqrt(1 + 25 * (dx * dx + dy * dy));
+  for (let r = 0, q = 0; r < S; r++) {
+    const per = 1 / (2 * ground[r]);
+    for (let c = 0, k = (r + 1) * W + 1; c < S; c++, k++, q += 4) {
+      const dx = (e[k + 1] - e[k - 1]) * per, dy = (e[k - W] - e[k + W]) * per, len = Math.sqrt(1 + 25 * (dx * dx + dy * dy));
       let s = 0;
       for (const [h, ax, ay, w] of LIGHTS) s += w * Math.min(1, Math.max(0, (h - ax * dx - ay * dy) / len));
       s = Math.min(1.75, Math.max(.12, s));
       const m = Math.min(2951, Math.max(0, Math.round((e[k] + 8200) / 10))) * 3, lift = 1 - (s - 1) * .62;
-      for (let q = 0; q < 3; q++) { const v = tint[m + q]; o[k * 4 + q] = gamma[(s < 1 ? v * s : 1 - (1 - v) * lift) * 4096 | 0]; }
-      o[k * 4 + 3] = 255;
+      for (let n = 0; n < 3; n++) { const v = tint[m + n]; o[q + n] = gamma[(s < 1 ? v * s : 1 - (1 - v) * lift) * 4096 | 0]; }
+      o[q + 3] = 255;
+    }
+  }
+  return createImageBitmap(out);
+}
+
+// Bare heights for the 3D terrain: 256 px, metres = red * 256 + green - 10000 like the shipped ones. Two tiles span one of the server's.
+async function terrain(id, z, x, y, base) {
+  const T = 256, n = 2 ** z, level = z - 2, rows = G * 2 ** level, at = new Float64Array(T);
+  for (let r = 0; r < T; r++) at[r] = Math.min(rows - 1.001, Math.max(0, (.5 - Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r + .5) / T) / n))) / Math.PI) * rows - .5));
+  const first = Math.floor(at[0] / G), last = Math.floor((at[T - 1] + 1) / G);
+  const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(base, level, first + i, x >> 1, heightGrid.read, heightGrid.join)));
+  if (!live.has(id)) return null;
+  if (src.some(s => !s)) throw new Error('no heights');
+  const out = new ImageData(T, T), o = out.data;
+  for (let r = 0, k = 0; r < T; r++) {
+    const v = Math.floor(at[r]), f = at[r] - v, a = src[Math.floor(v / G) - first], b = src[Math.floor((v + 1) / G) - first], i = v % G * G, j = (v + 1) % G * G;
+    for (let c = 0; c < T; c++, k += 4) {
+      const u = Math.min(G - 1.001, ((x & 1) + (c + .5) / T) * G / 2 - .5), w = Math.floor(u), g = u - w;
+      const m = Math.round((a[i + w] * (1 - g) + a[i + w + 1] * g) * (1 - f) + (b[j + w] * (1 - g) + b[j + w + 1] * g) * f) + 10000;
+      o[k] = m >> 8; o[k + 1] = m & 255; o[k + 3] = 255;
     }
   }
   return createImageBitmap(out);
@@ -275,20 +414,21 @@ async function along(points, base, level) {
 }
 
 onmessage = async ({ data }) => {
-  if (data.ramp) { mended = new Set(data.mended); return setRamp(data.ramp); }
+  if (data.ramp) { mended = new Set(data.mended); room = data.room || room; return setRamp(data.ramp); }
   if (data.cancel) return void live.delete(data.cancel);
-  const { id, z, x, y, base, heights, close, points } = data; live.set(id, 1);
+  const { id, z, x, y, base, heights, close, points, ground, detail } = data; live.set(id, 1);
   try {
     if (points) return postMessage({ id, line: await along(points, base, z) });
     if (close) { const bitmap = await turn(() => live.has(id) ? closeup(id, z, x, y, close) : null); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
+    if (ground) { const bitmap = await terrain(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (heights) { const bitmap = await relief(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
-    const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S);
+    const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S), tinted = detail && level > FROM, from = tinted ? detail : base;
     for (let r = 0; r < S; r++) {
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r + .5) / S) / n)));
       at[r] = Math.min(rows - 1, Math.max(0, (.5 - lat / Math.PI) * rows - .5));
     }
     const first = Math.floor(at[0] / S), last = Math.min(2 ** level - 1, Math.floor((at[S - 1] + 1) / S));
-    const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(base, level, first + i, x, picture.read, picture.join)));
+    const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(from, level, first + i, x, picture.read, picture.join)));
     if (!live.has(id)) return;
     if (!src.some(Boolean)) throw new Error('no imagery');
     const out = new ImageData(S, S), o = out.data;
@@ -299,6 +439,7 @@ onmessage = async ({ data }) => {
       let i = v % S * S * 4, j = (b === a && Math.floor(w / S) !== Math.floor(v / S) ? v : w) % S * S * 4, k = r * S * 4;
       for (const end = k + S * 4; k < end; k++, i++, j++) o[k] = a[i] + (b[j] - a[i]) * f;
     }
+    if (tinted) { await colorize(out, level, x, at, base, detail); if (!live.has(id)) return; }
     const bitmap = await createImageBitmap(out);
     postMessage({ id, bitmap }, [bitmap]);
   } catch (e) { postMessage({ id, error: String(e?.message || e) }); }

@@ -3,11 +3,12 @@
 // `live` adds deeper tiles from a public ArcGIS server once zoomed in. Those servers cut
 // tiles in latitude and longitude, so geo-worker.js redraws them in the map's projection.
 //   depth: the server's deepest useful level
+//   detail: beyond level 7, grey tiles from here in the colors of `url`
 //   heights: tiles hold metres (LERC), which geo-worker.js colors and shades like the shipped ones
 const ESRI = 'https://astro.arcgis.com/arcgis/rest/services/OnMars/';
 window.LAYERS = [
   { id: 'elevation', key: '1', name: 'Elevation', shipped: 7, note: 'HRSC, 200 m', baked: 'MOLA, 650 m', credit: 'Elevation: ESA HRSC / NASA MOLA / USGS / Esri', live: { url: ESRI + 'MDEM200M/ImageServer/tile/', depth: 7, heights: true } },
-  { id: 'color', key: '2', name: 'Color', shipped: 6, note: 'Viking, 232 m', baked: 'Viking, 1.3 km', credit: 'Color: NASA Viking MDIM 2.1 / USGS / Esri', live: { url: ESRI + 'MDIM/MapServer/tile/', depth: 7 } },
+  { id: 'color', key: '2', name: 'Color', shipped: 6, note: 'Viking on CTX', baked: 'Viking, 1.3 km', credit: 'Color: NASA Viking MDIM 2.1 / USGS / Esri. Close up, Viking color (232 m) on CTX detail (5 m): NASA/JPL/MSSS/The Murray Lab', live: { url: ESRI + 'MDIM/MapServer/tile/', depth: 12, detail: ESRI + 'CTX1/MapServer/tile/' } },
   { id: 'ctx', key: '3', name: 'CTX', shipped: 6, note: 'MRO, 5 m', baked: 'MRO, 1.3 km', credit: 'CTX V01: NASA/JPL/MSSS/The Murray Lab / Esri', live: { url: ESRI + 'CTX1/MapServer/tile/', depth: 12 } }
 ];
 // HiRISE imagery laid over CTX, and with `tint` over Color, close up. One entry per place.
