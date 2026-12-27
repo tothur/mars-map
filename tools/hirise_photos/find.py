@@ -18,7 +18,7 @@ P=[f'mars/mro/hirise/{d}/{k}_{i:02d}' for d in('uncontrolled','controlled','unco
 P=[p+str(j) for p in P for j in range(10)]
 with ThreadPoolExecutor(32) as q: L=sorted({x for r in q.map(ls,P) for x in r if re.search(r'_(RED|COLOR)/$',x)})
 print(len(L),L[:2])
-code=lambda x:int(re.search(r'_(\d{4})_(RED|COLOR)',x)[1]); L=[x for x in L if 1640<=code(x)<=1665 or 2040<=code(x)<=2065 or 1735<=code(x)<=1790 or 1970<=code(x)<=2000]
+code=lambda x:int(re.search(r'_(\d{4})_(RED|COLOR)',x)[1]); L=[x for x in L if 1640<=code(x)<=1665 or 2040<=code(x)<=2065 or 1830<=code(x)<=1860 or 1735<=code(x)<=1790 or 1970<=code(x)<=2000]
 def one(x):
     if not hasattr(loc,'s'): loc.s=requests.Session()
     n=x.rstrip('/').split('/')[-1]

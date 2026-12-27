@@ -1,7 +1,7 @@
 """The pixel grid all sites share with the app: level 13 of its tiles, about 5 m per pixel"""
 import os,json,re,numpy as np
 D=360/2**22; Rm=3396190.
-BOXES={'gale':(136.9,-5.65,138.05,-3.95),'jezero':(76.7,17.3,77.95,19.15),'oxia':(-25.6,17.4,-23.2,18.95),'meridiani':(-5.72,-2.87,-4.9,-1.78),'gusev':(175.22,-15.5,176.1,-13.9),'utopia':(109.62,24.46,110.47,25.6)}      # west, south, east, north; west below 0
+BOXES={'gale':(136.9,-5.65,138.05,-3.95),'jezero':(76.7,17.3,77.95,19.15),'oxia':(-25.6,17.4,-23.2,18.95),'meridiani':(-5.72,-2.87,-4.9,-1.78),'gusev':(175.22,-15.5,176.1,-13.9),'utopia':(109.62,24.46,110.47,25.6),'elysium':(134.95,3.95,136.4,4.95)}      # west, south, east, north; west below 0
 def grid(site):
     w,s,e,n=BOXES[site]; X0,Y0=int((w+180)/D)//512*512,int((90-n)/D)//512*512; X1,Y1=(int((e+180)/D)//512+1)*512,(int((90-s)/D)//512+1)*512
     return X0,Y0,X1-X0,Y1-Y0
@@ -15,7 +15,8 @@ SITES={
  'oxia':dict(ready=None,mask='hirise-oxia.png',shift=(0,0),low=.50,high=.72,contrast=7),
  'meridiani':dict(ready=None,mask='hirise-meridiani.png',shift=(0,0),low=.50,high=.72,contrast=7,floor=48),
  'gusev':dict(ready=None,mask='hirise-gusev.png',shift=(0,0),low=.38,high=.58,contrast=7,floor=48),
- 'utopia':dict(ready=None,mask='hirise-utopia.png',shift=(0,0),low=.38,high=.58,contrast=7)}
+ 'utopia':dict(ready=None,mask='hirise-utopia.png',shift=(0,0),low=.38,high=.58,contrast=7),
+ 'elysium':dict(ready=None,mask='hirise-elysium.png',shift=(0,0),low=.36,high=.54,contrast=7)}
 turn=lambda v:(np.asarray(v)+180)%360-180
 KM=lambda site:np.cos(np.radians(sum(BOXES[site][1::2])/2))        # width of a pixel against its height
 PUB=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../public/')

@@ -27,7 +27,7 @@ const HIRISE = 'HiRISE: NASA/JPL/University of Arizona/USGS';
 //   (level 13 pixels) to where the pictures are
 // tint.fine: the tiles, first and last column and row, that also exist at the deepest level
 const photos = (id, shift, bounds) => ({ list: `data/photos-${id}.json`, map: `data/photos-${id}.png`, ctx: ESRI + 'CTX1/MapServer/tile/', shift, bounds });
-const UTOPIA = [109.5996, 24.4336, 110.4785, 25.6201], GUSEV = [175.21, -15.5127, 176.1328, -13.8867], MERIDIANI = [-5.7568, -2.9004, -4.8779, -1.7578], OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
+const ELYSIUM = [134.9121, 3.9111, 136.4062, 4.9658], UTOPIA = [109.5996, 24.4336, 110.4785, 25.6201], GUSEV = [175.21, -15.5127, 176.1328, -13.8867], MERIDIANI = [-5.7568, -2.9004, -4.8779, -1.7578], OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
 window.CLOSEUPS = [
   {
     id: 'jezero', from: 12, depth: 17, closest: 18.5, bounds: JEZERO, note: 'MRO, to 25 cm', credit: HIRISE,
@@ -72,6 +72,13 @@ window.CLOSEUPS = [
     mask: { url: 'data/hirise-utopia.png', cells: CELLS, x: 13180 * 8, y: 2930 * 8 },
     photos: photos('utopia', [0, 0], UTOPIA),
     tint: { url: 'tiles/utopia/', version: 1, from: 9, depth: 12, low: .38, high: .58, gain: 1, bounds: UTOPIA, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // InSight and the plain around it: single photos only, as above
+    id: 'elysium', from: 13, depth: 17, closest: 18.5, bounds: ELYSIUM, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-elysium.png', cells: CELLS, x: 14332 * 8, y: 3870 * 8 },
+    photos: photos('elysium', [0, 0], ELYSIUM),
+    tint: { url: 'tiles/elysium/', version: 1, from: 9, depth: 12, low: .36, high: .54, gain: 1, bounds: ELYSIUM, note: 'HiRISE, 25 cm' },
     mosaics: []
   }
 ];
