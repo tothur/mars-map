@@ -99,7 +99,7 @@
   let geo, jobs = new Map(), job = 0, good = 0, bad = 0, liveOff = false;
   function draw() {
     if (geo) return;
-    geo = new Worker(new URL('geo-worker.js?v=4', document.baseURI));
+    geo = new Worker(new URL('geo-worker.js?v=5', document.baseURI));
     geo.onmessage = ({ data: { id, bitmap, line, error } }) => {
       const j = jobs.get(id); jobs.delete(id);
       if (line) j?.[0](line);

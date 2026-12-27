@@ -392,6 +392,12 @@ function block(photo, size, i) {
     const raw = await bytes(photo.n, from[i], long[i]);
     const o = new Uint16Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
     for (let r = 0, k = 0; r < B; r++) { k++; for (let c = 1; c < B; c++, k++) o[k] += o[k - 1]; }     // stored as differences
+    // Ground too dark or metal too bright for the file is stored as nothing: small holes take the values at their ends
+    for (let r = 0; r < B; r++) for (let k = r * B + 1, end = r * B + B; k < end; k++) if (!o[k] && o[k - 1]) {
+      let e = k; while (e < end && !o[e]) e++;
+      if (e < end && e - k <= 32) for (let i = k; i < e; i++) o[i] = o[k - 1] + (o[e] - o[k - 1]) * (i - k + 1) / (e - k + 1);
+      k = e;
+    }
     return o;
   });
 }
@@ -404,10 +410,11 @@ async function photos(id, x, at, level, u) {
   found.delete(0); if (!found.size) return null;
   const sum = new Float32Array(C * C), share = new Float32Array(C * C); let lostOnes = 0;
   await Promise.all([...found].map(async no => {
-    const p = set.photos[no - 1], { h, w, dy, dx, dark, light } = p, size = [16, 8, 4, 2, 1].find(q => q <= k / p.k * 1.01 && p.sizes[q]) || 1, across = p.sizes[size][1], down = Math.ceil(p.sizes[size][2] / across);
+    const p = set.photos[no - 1], { h, w, dy, dx, dark, light } = p, fine = p.turned ? k / p.k * Math.sin(Math.PI * (at[C >> 1] + .5) / (C * 2 ** level)) * 1.1 : k / p.k * 1.01, size = [16, 8, 4, 2, 1].find(q => q <= fine && p.sizes[q]) || 1, across = p.sizes[size][1], down = Math.ceil(p.sizes[size][2] / across);
     const near = (a, i, f, g) => (a[i] * (1 - g) + a[i + 1] * g) * (1 - f) + (a[i + w] * (1 - g) + a[i + w + 1] * g) * f;
     const spot = (r, c) => {                                  // node, and place in the photo at this size
       const gy = Math.min(h - 1.001, Math.max(0, Y[r] / step - p.y)), gx = Math.min(w - 1.001, Math.max(0, X[c] / step - p.x)), i = Math.floor(gy) * w + Math.floor(gx), f = gy % 1, g = gx % 1;
+      if (p.turned) return [near(dx, i, f, g) / size - .5, near(dy, i, f, g) / size - .5, i, f, g];      // polar map: the nodes hold the place itself
       return [(X[c] + near(dx, i, f, g) / 20 - p.left) / p.k / size - .5, (Y[r] + near(dy, i, f, g) / 20 - p.top) / p.k / size - .5, i, f, g];
     };
     const ends = [[0, 0], [0, C - 1], [C - 1, 0], [C - 1, C - 1], [C >> 1, 0], [C >> 1, C - 1]].map(q => spot(...q)), lo = n => Math.floor((Math.min(...ends.map(e => e[n])) - 3) / B), hi = n => Math.floor((Math.max(...ends.map(e => e[n])) + 4) / B);

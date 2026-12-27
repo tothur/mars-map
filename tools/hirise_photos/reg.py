@@ -9,12 +9,20 @@ def hp(q,ok,s=6):
     k=ok.astype(np.float32); d=np.where(ok,q-nd.gaussian_filter(np.where(ok,q,0),s)/(nd.gaussian_filter(k,s)+1e-6),0); sd=np.sqrt(nd.gaussian_filter(d*d,s*3)/(nd.gaussian_filter(k,s*3)+1e-6))+1e-6; return np.where(ok,np.clip(d/sd,-3,3),0).astype(np.float32)
 def place(z):
     sx,ox,sy,oy=z['t']; lo,la=[np.degrees(v/Rm) for v in(ox,oy)]; return (turn(lo)+180)/D-X0,(90-la)/D-Y0,*[abs(np.degrees(v/Rm))/D for v in(sx,sy)]
+def spot(z,Y,X):
+    """grid pixels, counted from the corner, to rows and columns of the picture as it is kept in pic/"""
+    if 'polar' not in z or not z['polar']: c0,r0,kx,ky=place(z); return (Y-r0)/ky,(X-c0)/kx
+    sx,ox,sy,oy=z['t']; x,y=polar_xy((X+X0)*D-180,90-(Y+Y0)*D); return (y-oy)/sy,(x-ox)/sx
+def extent(z):
+    h,w=z['a'].shape[1:]
+    if 'polar' not in z or not z['polar']: c0,r0,kx,ky=place(z); return r0,r0+h*ky,c0,c0+w*kx
+    sx,ox,sy,oy=z['t']; a=(z['a']>0).all(0)[::16,::16]; i,j=np.nonzero(a); lo,la=polar_ll(ox+sx*(j*16+8),oy+sy*(i*16+8)); x=(turn(lo)+180)/D-X0; y=(90-la)/D-Y0; return y.min()-20,y.max()+20,x.min()-50,x.max()+50
 def load(n,shift=None,bands=(0,),P=60):
-    z=np.load(f'pic/{n}.npz'); a=z['a']; c0,r0,kx,ky=place(z)
-    ya,yb=max(0,int(r0)-P),min(H,int(r0+a.shape[1]*ky)+P); xa,xb=max(0,int(c0)-P),min(W,int(c0+a.shape[2]*kx)+P)
+    z=np.load(f'pic/{n}.npz'); a=z['a']; top,foot,west,east=extent(z)
+    ya,yb=max(0,int(top)-P),min(H,int(foot)+P); xa,xb=max(0,int(west)-P),min(W,int(east)+P)
     if yb-ya<80 or xb-xa<80: return None
     ok=nd.binary_erosion((a>0).all(0),iterations=4).astype(np.float32); yy,xx=np.mgrid[ya:yb,xa:xb].astype(np.float32); dy,dx=shift(yy,xx) if shift else (0,0)
-    c=[(yy+dy+.5-r0)/ky-.5,(xx+dx+.5-c0)/kx-.5]; good=nd.map_coordinates(ok,c,order=1)>.99; s,o=z['s']
+    c=[v-.5 for v in spot(z,yy.astype(np.float64)+dy+.5,xx.astype(np.float64)+dx+.5)]; good=nd.map_coordinates(ok,c,order=1)>.99; s,o=z['s']
     return (ya,yb,xa,xb),[np.where(good,nd.map_coordinates(a[b].astype(np.float32),c,order=1)*s+o,0) for b in bands],good
 os.makedirs('fit',exist_ok=True)
 def match(n):

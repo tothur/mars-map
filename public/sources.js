@@ -27,6 +27,7 @@ const HIRISE = 'HiRISE: NASA/JPL/University of Arizona/USGS';
 //   (level 13 pixels) to where the pictures are
 // tint.fine: the tiles, first and last column and row, that also exist at the deepest level
 const photos = (id, shift, bounds) => ({ list: `data/photos-${id}.json`, map: `data/photos-${id}.png`, ctx: ESRI + 'CTX1/MapServer/tile/', shift, bounds });
+const PHOENIX = [-126.958, 67.8076, -124.3652, 68.5107], PATHFINDER = [-33.3545, 18.7646, -33.0029, 19.4238], VIKING1 = [-48.1641, 22.0166, -47.5928, 22.5879], VIKING2 = [133.9014, 47.2412, 134.5605, 48.1201];
 const ELYSIUM = [134.9121, 3.9111, 136.4062, 4.9658], UTOPIA = [109.5996, 24.4336, 110.4785, 25.6201], GUSEV = [175.21, -15.5127, 176.1328, -13.8867], MERIDIANI = [-5.7568, -2.9004, -4.8779, -1.7578], OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
 window.CLOSEUPS = [
   {
@@ -79,6 +80,34 @@ window.CLOSEUPS = [
     mask: { url: 'data/hirise-elysium.png', cells: CELLS, x: 14332 * 8, y: 3870 * 8 },
     photos: photos('elysium', [0, 0], ELYSIUM),
     tint: { url: 'tiles/elysium/', version: 1, from: 9, depth: 12, low: .36, high: .54, gain: 1, bounds: ELYSIUM, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // Pathfinder and Sojourner in Ares Vallis: single photos only, as above
+    id: 'pathfinder', from: 13, depth: 17, closest: 18.5, bounds: PATHFINDER, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-pathfinder.png', cells: CELLS, x: 6674 * 8, y: 3212 * 8 },
+    photos: photos('pathfinder', [0, 0], PATHFINDER),
+    tint: { url: 'tiles/pathfinder/', version: 1, from: 9, depth: 12, low: .42, high: .63, gain: 1, bounds: PATHFINDER, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // Viking 1: single photos only, as above
+    id: 'viking1', from: 13, depth: 17, closest: 18.5, bounds: VIKING1, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-viking1.png', cells: CELLS, x: 6000 * 8, y: 3068 * 8 },
+    photos: photos('viking1', [0, 0], VIKING1),
+    tint: { url: 'tiles/viking1/', version: 1, from: 9, depth: 12, low: .42, high: .63, gain: 1, bounds: VIKING1, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // Viking 2: single photos only, as above
+    id: 'viking2', from: 13, depth: 17, closest: 18.5, bounds: VIKING2, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-viking2.png', cells: CELLS, x: 14286 * 8, y: 1906 * 8 },
+    photos: photos('viking2', [0, 0], VIKING2),
+    tint: { url: 'tiles/viking2/', version: 1, from: 9, depth: 12, low: .35, high: .53, gain: 1, bounds: VIKING2, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // Phoenix: as above, but photos from a polar map, turned by the app. The map shows ground this far north 2.7 times larger: one level less
+    id: 'phoenix', from: 13, depth: 16, closest: 17.5, bounds: PHOENIX, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-phoenix.png', cells: CELLS, x: 2414 * 8, y: 978 * 8 },
+    photos: photos('phoenix', [0, 0], PHOENIX),
+    tint: { url: 'tiles/phoenix/', version: 1, from: 9, depth: 12, low: .36, high: .56, gain: 1, bounds: PHOENIX, note: 'HiRISE, 25 cm' },
     mosaics: []
   }
 ];
