@@ -62,7 +62,14 @@ claude-share{display:contents}
 #card .photos.one img{aspect-ratio:16/9}#card dl.three{grid-template-columns:repeat(3,auto);gap:0 12px}#card dl.three dd{font-size:15px;white-space:nowrap}
 #card .steps>:first-child{background:#ffffff24;color:var(--ink)}#card .steps>.next{background:var(--dusk);color:#0c1c29}
 #card .now{color:var(--dusk);text-decoration:underline;text-underline-offset:3px}
+#card .more{margin-top:14px;border-top:1px solid #fff2;padding-top:4px}#card .more summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;cursor:pointer;list-style:none;color:var(--dusk)}
+#card .more summary::-webkit-details-marker{display:none}#card .more summary::after{content:"";width:8px;height:8px;margin-right:4px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}#card .more[open] summary::after{transform:translateY(2px) rotate(225deg)}
+#card .more p{margin:2px 0 12px}#card .more dl{grid-template-columns:1fr;gap:8px}#card .more dl div{display:grid;grid-template-columns:104px 1fr;gap:10px;align-items:baseline}#card .more dd{font-size:15px}
+#card .from,#card .more .from{margin:12px 0 0;font-size:12px;color:var(--soft)}#card .from a{color:inherit}
 #card footer{display:flex;gap:10px;margin-top:18px}
+/* A long card scrolls between its name and its buttons */
+#card:has(.scroll):not([hidden]){display:flex;flex-direction:column;max-height:calc(100dvh - var(--t) - var(--b) - 130px);overflow:hidden}
+#card .scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#fff5 #0000;margin-right:-10px;padding-right:10px}#card .now{white-space:nowrap}
 #card footer>*{flex:1;display:grid;place-items:center;min-height:44px;border-radius:22px;text-decoration:none;color:var(--ink);background:#ffffff24}
 #card footer>:first-child{background:var(--dusk);color:#0c1c29}
 #card .x{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%}
@@ -141,6 +148,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   #tools{top:auto;bottom:calc(var(--b) + 52px)}
 }
 @media(max-width:350px){#kinds small{display:none}#layers button{padding-right:8px;gap:0 5px}}
+@media(max-width:600px){#card:has(.scroll):not([hidden]){max-height:min(62dvh,calc(100dvh - var(--t) - var(--b) - 170px))}}
 /* A short upright phone, such as iPhone Duo folded: an open card takes the place of the other controls, so the feature itself stays in view. */
 @media(max-height:700px){#card .photos.one{float:right;width:112px;margin:8px 0 6px 12px}#card .photos.one img{aspect-ratio:4/3}#card .photos.one span{display:none}#card .photos.one~.origin{overflow:visible}#card dl.three{clear:both}}
 @media(max-width:600px) and (max-height:700px){.carded :is(#read,#tools>:not(#share)){display:none!important}}
@@ -151,6 +159,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   :root{--gap:10px}
   #left{width:min(320px,46vw);z-index:3}#left #card{max-height:calc(100dvh - var(--t) - var(--b) - 52px);overflow-y:auto}
   .carded #read{display:none}
+  #left #card:has(.scroll):not([hidden]){max-height:calc(100dvh - var(--t) - var(--b) - 52px);overflow:hidden}
 }
 @media(prefers-reduced-transparency:reduce){.glass{background:#1c110df2;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important}}

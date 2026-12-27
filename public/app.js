@@ -241,7 +241,7 @@
   $('#blend').value = blend;
   $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}" class="${k.id}"${k.dot ? ` style="--dot:${k.dot}"` : ''}><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}>${k.name}<small></small></label>`).join('');
 
-  let map, names = [], tours = [], byId = new Map(), hideTimer;
+  let map, names = [], tours = [], crafts = [], more = matchMedia('(min-width:761px) and (min-height:701px)').matches, byId = new Map(), hideTimer;
   const show = (id, op) => parts(id).forEach(i => {
     if (!map.getLayer(i)) return;
     if (op) map.setLayoutProperty(i, 'visibility', 'visible');
@@ -323,7 +323,7 @@
 
   Promise.all([list, landings, rocks, guides, covered, ...fonts]).then(([data, sites, drilled, trips]) => {
     tours = trips; for (const t of tours) t.key = plain(`${t.name} tour guided ${t.stops.map(s => s.name).join(' ')}`);
-    names = [...sites, ...drilled, ...data];
+    names = [...sites, ...drilled, ...data]; crafts = sites;
     for (const n of names) {
       n.key = plain(n.name); byId.set(n.id, n);
       n.aside = n.kind === 'crater' && sites.some(s => dist({ lat: s.lat, lng: s.lon }, { lat: n.lat, lng: n.lon }) < n.km / 2);
@@ -649,15 +649,23 @@
       ? `<div><dt>${n.planned ? 'Landing' : n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.planned ? 'Target' : n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
     const trip = tours.find(t => n.id === t.rover || n.id === t.rover + '-rover');
+    // What flew there: from the landing site's entry, also on the card of the rover's or helicopter's path
+    const craft = n.kind === 'landing' ? n : n.kind === 'rover' ? crafts.find(l => n.id.startsWith(l.id + '-') || (n.flights && l.id === 'perseverance')) : null;
+    const shots = (craft?.photos || []).filter(p => n.kind === 'landing' || !p.of || p.of === (n.flights ? 'helicopter' : 'rover'));
+    const raw = craft?.raw && !n.flights ? ` <a class="now" href="${esc(craft.raw)}" target="_blank" rel="noopener">Raw images</a>` : '';
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}${trip ? ' <button type="button" class="now trip">Take the tour</button>' : ''}</p>
+      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><div class="scroll">
+      ${shots.length ? `<div class="photos craft${shots.length > 1 ? '' : ' one'}">${shots.map(p => `<a href="${esc(p.link)}" target="_blank" rel="noopener"><img src="data/craft/${esc(p.file)}" alt="${esc(p.text)}, full picture" width="640" height="360"${p.at ? ` style="object-position:${esc(p.at)}"` : ''}><span>${esc(p.text)}</span></a>`).join('')}</div>` : ''}
+      <p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}${trip ? ' <button type="button" class="now trip">Take the tour</button>' : ''}${raw}</p>
       <dl>${facts}</dl>
-      <footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? n.done ? 'Route data' : 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
+      ${n.about ? `<details class="more"${more ? ' open' : ''}><summary>More about ${n.planned ? 'the mission' : 'it'}</summary><p>${esc(n.about)}</p><dl>${n.facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><p class="from">${shots.length > 1 ? 'Pictures' : 'Picture'}: ${[...new Set(shots.map(p => `<a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.by)}</a>`))].join('; ')}</p></details>` : shots.length ? `<p class="from">Picture: ${esc(shots[0].by)}</p>` : ''}
+      </div><footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? n.done ? 'Route data' : 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
     card.querySelector('.go').onclick = () => visit(n, n.kind === 'rover' && (near(n.lon, n.lat) ? 16 : DEEP));
+    card.querySelector('.more')?.addEventListener('toggle', e => { more = e.target.open; });
     card.querySelector('.all')?.addEventListener('click', () => visit(n));
     card.querySelector('.trip')?.addEventListener('click', () => tour(trip, 0));
-    card.querySelector('.now:not(.trip)')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
+    card.querySelector('button.now:not(.trip)')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
     card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
     if (n.kind !== 'rover') exact(n.lon, n.lat, 8, h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
