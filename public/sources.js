@@ -27,7 +27,7 @@ const HIRISE = 'HiRISE: NASA/JPL/University of Arizona/USGS';
 //   (level 13 pixels) to where the pictures are
 // tint.fine: the tiles, first and last column and row, that also exist at the deepest level
 const photos = (id, shift, bounds) => ({ list: `data/photos-${id}.json`, map: `data/photos-${id}.png`, ctx: ESRI + 'CTX1/MapServer/tile/', shift, bounds });
-const MERIDIANI = [-5.7568, -2.9004, -4.8779, -1.7578], OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
+const GUSEV = [175.21, -15.5127, 176.1328, -13.8867], MERIDIANI = [-5.7568, -2.9004, -4.8779, -1.7578], OXIA = [-25.6201, 17.3584, -23.1592, 18.9844], JEZERO = [76.6846, 17.2705, 77.959, 19.1602], GALE = [136.8896, -5.6689, 138.0762, -3.9111];
 window.CLOSEUPS = [
   {
     id: 'jezero', from: 12, depth: 17, closest: 18.5, bounds: JEZERO, note: 'MRO, to 25 cm', credit: HIRISE,
@@ -58,6 +58,13 @@ window.CLOSEUPS = [
     mask: { url: 'data/hirise-meridiani.png', cells: CELLS, x: 7930 * 8, y: 4176 * 8 },
     photos: photos('meridiani', [0, 0], MERIDIANI),
     tint: { url: 'tiles/meridiani/', version: 1, from: 9, depth: 12, low: .50, high: .72, gain: 1, bounds: MERIDIANI, note: 'HiRISE, 25 cm' },
+    mosaics: []
+  },
+  {                                                              // Spirit's route, the Columbia Hills and the ground around: single photos only, as above
+    id: 'gusev', from: 13, depth: 17, closest: 18.5, bounds: GUSEV, note: 'MRO, to 25 cm', credit: HIRISE,
+    mask: { url: 'data/hirise-gusev.png', cells: CELLS, x: 16166 * 8, y: 4728 * 8 },
+    photos: photos('gusev', [0, 0], GUSEV),
+    tint: { url: 'tiles/gusev/', version: 1, from: 9, depth: 12, low: .38, high: .58, gain: 1, bounds: GUSEV, note: 'HiRISE, 25 cm' },
     mosaics: []
   }
 ];
