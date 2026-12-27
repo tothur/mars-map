@@ -35,6 +35,25 @@
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { }
   const keep = o => { Object.assign(saved, o); try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { } };
+  // If the page died while opening last time, the same view would only kill it again: start from the globe, without relief.
+  const died = !!saved.opening;
+  if (died) keep({ view: null, relief: false });
+  // A link to an exact view: #place@lat,lon,12.5z and, where they apply, 30b (bearing), 60p (pitch), the layer, 40mix, flat, 3d, sea.
+  // The place may be missing; `globe` stands for the whole globe, however large the screen. link() writes these.
+  function aim() {
+    let hash = location.hash.slice(1); try { hash = decodeURIComponent(hash); } catch { }
+    const [id, at] = hash.split('@'); if (!at) return { id };
+    const [lat, lon, ...rest] = at.split(','), v = { c: [+lon, clamp(+lat, -85, 85)], z: NaN, b: 0, p: 0, w: false, layer: null, blend: 0, flat: false, relief: false, sea: false };
+    for (const t of rest) {
+      const [, n, unit] = /^(-?[\d.]+)(z|b|p|mix)$/.exec(t) || [];
+      if (unit === 'z') v.z = clamp(+n, -.5, 22); else if (unit === 'b') v.b = +n; else if (unit === 'p') v.p = clamp(+n, 0, 75); else if (unit === 'mix') v.blend = clamp(+n, 0, 100);
+      else if (t === 'globe') v.w = true; else if (t === '3d') v.relief = true; else if (t === 'flat' || t === 'sea') v[t] = true; else if (LAYERS.some(l => l.id === t)) v.layer = t;
+    }
+    return lat && lon && [...v.c, v.b, v.p, v.blend].every(Number.isFinite) && (v.w || Number.isFinite(v.z)) ? { id, v } : { id };
+  }
+  // Opened from such a link, unless that is what killed the page
+  const given = died && performance.getEntriesByType('navigation')[0]?.type === 'reload' ? null : aim().v;
+  if (given) keep({ layer: given.layer || saved.layer, blend: given.blend, flat: given.flat, relief: given.relief, sea: given.sea });
   KINDS.forEach(k => { if (saved.kinds && k.id in saved.kinds) k.on = !!saved.kinds[k.id]; });
   let layer = LAYERS.some(l => l.id === saved.layer) ? saved.layer : 'elevation';
   let blend = clamp(+saved.blend || 0, 0, 100);
@@ -222,7 +241,7 @@
   $('#blend').value = blend;
   $('#kinds').innerHTML = KINDS.map(k => `<label for="kind-${k.id}" class="${k.id}"${k.dot ? ` style="--dot:${k.dot}"` : ''}><input type="checkbox" role="switch" id="kind-${k.id}" ${k.on ? 'checked' : ''}>${k.name}<small></small></label>`).join('');
 
-  let map, names = [], byId = new Map(), hideTimer;
+  let map, names = [], tours = [], byId = new Map(), hideTimer;
   const show = (id, op) => parts(id).forEach(i => {
     if (!map.getLayer(i)) return;
     if (op) map.setLayoutProperty(i, 'visibility', 'visible');
@@ -300,7 +319,10 @@
   // Where Perseverance took its samples, one entry per rock. Each has one or more samples, all found by their own names too.
   const rocks = fetch(new URL('data/samples.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { console.warn('No samples:', e.message); return []; });
 
-  Promise.all([list, landings, rocks, covered, ...fonts]).then(([data, sites, drilled]) => {
+  const guides = fetch(new URL('data/tours.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { console.warn('No tours:', e.message); return []; });
+
+  Promise.all([list, landings, rocks, guides, covered, ...fonts]).then(([data, sites, drilled, trips]) => {
+    tours = trips; for (const t of tours) t.key = plain(`${t.name} tour guided ${t.stops.map(s => s.name).join(' ')}`);
     names = [...sites, ...drilled, ...data];
     for (const n of names) {
       n.key = plain(n.name); byId.set(n.id, n);
@@ -343,6 +365,7 @@
   function drive(rovers) {
     const now = rovers.map(r => r.id + r.stamp).join(); if (now === seen) return;
     const first = !seen; seen = now;
+    for (const r of rovers) tracks.set(r.id, r.stops);
     for (const r of rovers) {
       const done = r.stamp === 'final';
       const kind = r.flights ? 'helicopter' : 'rover', site = byId.get(r.id), id = `${r.id}-${kind}`, name = `${r.id[0].toUpperCase()}${r.id.slice(1)} ${kind}`, n = byId.get(id) || {}, xy = r.path.flat();
@@ -356,7 +379,7 @@
     map.getSource('paths').setData(all('MultiLineString', rovers.map(r => [r.path, { air: !!r.flights }])));
     map.getSource('stops').setData(all('Point', rovers.flatMap(r => r.stops.slice(0, -1).map(([x, y, i]) => [[x, y], { text: `${r.flights ? 'Flight' : 'Sol'} ${i}` }]))));
     label(); count();
-    if (chosen) { if (hits.hidden) choose(chosen); } else if (first && /-(rover|helicopter)$/.test(location.hash)) fromHash(saved.view?.n);
+    if (chosen) { if (hits.hidden) choose(chosen); } else if (touring) { if (hits.hidden && !measuring) tell(); } else if (first && /-(rover|helicopter)(@|$)/.test(location.hash)) fromHash(saved.view?.n, true);
   }
 
   // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now. Dashed ring: a landing still to come.
@@ -400,11 +423,9 @@
 
   function start() {
     paintLayers();
-    // If the page died while opening last time, the same view would only kill it again: start from the globe, without relief.
-    if (saved.opening) keep({ view: null, relief: false });
     keep({ opening: true });
     addEventListener('pagehide', () => keep({ opening: false }));
-    const v = saved.view;
+    const v = given || saved.view;
     try {
       map = new maplibregl.Map({
         container: 'map', style, attributionControl: false, maxPitch: 75, minZoom: -.5, maxZoom: Math.max(DEEP, ...SITES.map(s => s.closest)), fadeDuration: quiet ? 0 : 250, maxTileCacheSize: 32,
@@ -425,21 +446,21 @@
       if (saved.relief) setRelief(true);
       if (saved.sea) setSea(true);
       map.on('moveend', () => { if (saved.sea) seaNote(); });
-      if (!fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && v?.n) && !v) keep({});
+      fromHash(performance.getEntriesByType('navigation')[0]?.type === 'reload' && saved.view?.n, true);
       map.once('idle', () => { fail(''); root.dataset.ready = ''; settled = true; readout(map.getCenter()); offline(); follow(); setTimeout(() => keep({ opening: false }), 4000); });
     });
     map.on('render', orb);
     map.on('move', () => { drawScale(); compass(); closeNote(); const { lng, lat } = map.getCenter(), s = near(lng, lat); if (s && map.getMaxZoom() < s.closest) map.setMaxZoom(s.closest); });
     const limit = () => { const { lng, lat } = map.getCenter(), most = near(lng, lat)?.closest || DEEP; if (map.getMaxZoom() > most && map.getZoom() <= most) map.setMaxZoom(most); };
     map.on('moveend', limit); limit();
-    map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole(), n: chosen?.id } }); if (!pointer) readout(map.getCenter()); });
+    map.on('moveend', () => { const c = map.getCenter(); keep({ view: { c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), w: whole(), n: here() } }); moved(); if (!pointer) readout(map.getCenter()); });
     map.on('mousemove', e => { pointer = true; readout(e.lngLat); });
     const hit = p => {
       // MapLibre throws here while a tile lacks its raw data, which a filter change during loading can cause.
       try { const f = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], { layers: ['chosen', 'names'] })[0]; return f && byId.get(f.properties.id); } catch { return under(p); }
     };
     map.on('mousemove', e => { map.getCanvas().style.cursor = measuring ? 'crosshair' : hit(e.point) ? 'pointer' : ''; });
-    map.on('click', e => { openMenu(false); if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); });
+    map.on('click', e => { openMenu(false); if (measuring) return tap(e); const n = hit(e.point); if (n) choose(n); else if (chosen || !touring) choose(null); if (!matchMedia('(hover:hover)').matches) readout(e.lngLat); });
     calm(); boxes(); drawScale(); compass();
   }
   // MapLibre works out the place under every finger and pointer move, which in relief waits for the graphics chip each time.
@@ -552,7 +573,8 @@
   }
   $('#relief').onclick = () => { if (!map) return; const on = !saved.relief; setRelief(on); map.easeTo({ pitch: on ? 60 : 0, zoom: on ? Math.max(map.getZoom(), 4.5) : map.getZoom(), duration: 1200 }); };
   $('#flat').setAttribute('aria-pressed', !!saved.flat);
-  $('#flat').onclick = () => { if (!map) return; keep({ flat: !saved.flat }); map.setProjection({ type: saved.flat ? 'mercator' : 'globe' }); $('#flat').setAttribute('aria-pressed', saved.flat); };
+  function setFlat(on) { keep({ flat: on }); map.setProjection({ type: on ? 'mercator' : 'globe' }); $('#flat').setAttribute('aria-pressed', on); }
+  $('#flat').onclick = () => { if (map) setFlat(!saved.flat); };
 
   // ---- Proposed ancient ocean: rings from tools/trace_shoreline.py, loaded when first asked for
   const SHORE = 13;
@@ -616,8 +638,8 @@
     const ring = n ? outline(n) : [];
     map.getSource('mark')?.setData({ type: 'FeatureCollection', features: ring.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : [] });
     if (map.getLayer('chosen')) { map.setFilter('chosen', ['==', ['get', 'id'], n ? n.id : '']); map.setFilter('names', onNow()); }
-    try { history.replaceState(null, '', n ? '#' + n.id : location.pathname + location.search); } catch { }
-    if (!n) { if (led) { led = false; map.easeTo({ padding: edges(), duration: quiet ? 0 : 500 }); } return; }
+    address();
+    if (!n) { if (touring) return tell(); if (led) { led = false; map.easeTo({ padding: edges(), duration: quiet ? 0 : 500 }); } return; }
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
     if (n.kind === 'sample') { rock(n, 0); if (fly) visit(n, 16); return; }
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
@@ -626,14 +648,16 @@
       : n.kind === 'landing'
       ? `<div><dt>${n.planned ? 'Landing' : n.ok || n.id === 'beagle-2' || n.id === 'mars-3' ? 'Landed' : 'Arrived'}</dt><dd>${esc(n.landed)}</dd></div><div><dt>Status</dt><dd>${esc(n.status)}</dd></div><div><dt>${n.planned ? 'Target' : n.exact ? 'Site' : 'Site, approximate'}</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Elevation</dt><dd id="card-ele">…</dd></div>`
       : `${size}<div><dt>Center elevation</dt><dd id="card-ele">…</dd></div><div><dt>Center</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>Name approved</dt><dd>${esc(n.year)}</dd></div>`;
+    const trip = tours.find(t => n.id === t.rover || n.id === t.rover + '-rover');
     card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}</p>
+      <p class="type">${esc(typeOf(n))}</p><h2>${esc(n.name)}</h2><p class="origin">${esc(n.origin)}${byId.has(n.id + '-rover') ? ' <button type="button" class="now">See its path</button>' : ''}${trip ? ' <button type="button" class="now trip">Take the tour</button>' : ''}</p>
       <dl>${facts}</dl>
       <footer><button type="button" class="go">Zoom to</button>${n.kind === 'rover' ? '<button type="button" class="all">Whole path</button>' : near(n.lon, n.lat) ? '<button type="button" class="near">HiRISE</button>' : ''}<a href="${n.link ? esc(n.link) : 'https://planetarynames.wr.usgs.gov/Feature/' + esc(n.ref)}" target="_blank" rel="noopener">${n.kind === 'rover' ? n.done ? 'Route data' : 'NASA map' : n.link ? 'Wikipedia' : 'IAU record'}</a></footer>`;
     card.querySelector('.x').onclick = () => choose(null);
     card.querySelector('.go').onclick = () => visit(n, n.kind === 'rover' && (near(n.lon, n.lat) ? 16 : DEEP));
     card.querySelector('.all')?.addEventListener('click', () => visit(n));
-    card.querySelector('.now')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
+    card.querySelector('.trip')?.addEventListener('click', () => tour(trip, 0));
+    card.querySelector('.now:not(.trip)')?.addEventListener('click', () => choose(byId.get(n.id + '-rover'), true));
     card.querySelector('.near')?.addEventListener('click', () => { if (layer !== 'color' || !tinted(n.lon, n.lat)) pick('ctx'); visit(n, 16); });
     if (n.kind !== 'rover') exact(n.lon, n.lat, 8, h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
@@ -665,7 +689,7 @@
     map.doubleClickZoom[on ? 'disable' : 'enable']();                // quick taps are two points, not a zoom
     if (on) openMenu(false);
     drawn();
-    if (!on) card.hidden = !chosen;
+    if (!on) { if (touring && !chosen) tell(); else card.hidden = !chosen; }
   }
   $('#measure').onclick = () => measure(!measuring);
   function tap(e) {
@@ -768,13 +792,115 @@
     const zoom = close || clamp(Math.log2(px * FULL * Math.cos(lat * rad) / (n.km || (n.kind === 'landing' ? n.exact ? 40 : 300 : 900))), 1.6, 12.5);
     map.flyTo({ center: [n.lon, lat], zoom, speed: 1.1, maxDuration: 4500, padding: pad });
   }
-  function fromHash(before) {
-    const n = byId.get(decodeURIComponent(location.hash.slice(1)));
-    // Reloading keeps the view that was left; following a link flies to its place.
-    if (n) { choose(n, n.id !== before); if (n.id === before) { led = true; map.setPadding(room()); } }
-    return n;
+  // ---- Links
+  // What the card shows, as it is called in a link
+  const here = () => chosen?.id || (touring ? `tour-${touring.t.id}/${touring.i}` : '');
+  function address() {
+    const [id, at] = location.hash.slice(1).split('@'); if (at && id === here()) return;     // still the view that was linked
+    try { history.replaceState(null, '', here() ? '#' + here() : location.pathname + location.search); } catch { }
   }
-  addEventListener('hashchange', () => { if (map) fromHash(); });
+  // The part of a link that says how the map looks now
+  function view() {
+    const c = map.getCenter().wrap(), z = map.getZoom(), d = z > 13 ? 6 : z > 8 ? 5 : 3, b = Math.round(map.getBearing()), p = Math.round(map.getPitch());
+    return '@' + [+c.lat.toFixed(d), +c.lng.toFixed(d), whole() ? 'globe' : +z.toFixed(2) + 'z', b && b + 'b', p && p + 'p', layer, layer !== 'ctx' && blend && blend + 'mix', saved.flat && 'flat', saved.relief && '3d', saved.sea && 'sea'].filter((v, i) => i < 2 || v).join(',');
+  }
+  // The address keeps the link that was opened until the map is moved away from it.
+  function moved() {
+    const [id, at] = location.hash.split('@'); if (!at || !settled) return;
+    const v = aim().v, c = map.getCenter();
+    if (v && (v.w ? whole() : Math.abs(map.getZoom() - v.z) < .02) && dist({ lng: v.c[0], lat: v.c[1] }, c) < 6 * FULL / 2 ** map.getZoom()) return;
+    try { history.replaceState(null, '', id.length > 1 ? id : location.pathname + location.search); } catch { }
+  }
+  function fromHash(before, opening) {
+    const hash = location.hash, { id, v } = aim(), [, name, stop] = /^tour-([^/]+)(?:\/(\d+))?$/.exec(id) || [], t = tours.find(t => t.id === name), n = byId.get(id);
+    // Reloading keeps the view that was left; following a link flies to its place.
+    const look = opening && !given ? null : v, still = !!look || id === before;
+    if (t) tour(t, clamp(+stop || 0, 0, t.stops.length), !still); else { leave(); if (n) choose(n, !still); else if (!opening) choose(null); }
+    if (still && (t || n)) { led = true; if (opening) map.setPadding(room()); }
+    if (!look) return;
+    if (!opening) {
+      if (look.layer && look.layer !== layer || look.blend !== blend) { blend = look.blend; $('#blend').value = blend; keep({ blend }); pick(look.layer || layer); }
+      if (look.flat !== !!saved.flat) setFlat(look.flat);
+      if (look.relief !== !!saved.relief) setRelief(look.relief);
+      if (look.sea !== !!saved.sea) setSea(look.sea);
+      map.setMaxZoom(near(...look.c)?.closest || DEEP);
+      map.flyTo({ center: look.c, zoom: look.w ? fit : look.z, bearing: look.b, pitch: look.p, maxDuration: 4500, padding: led ? room() : edges() });
+    }
+    try { history.replaceState(null, '', hash); } catch { }
+  }
+  let hush;
+  function say(text) { fail(text); clearTimeout(hush); hush = setTimeout(() => { if ($('#status').textContent === text) fail(''); }, 2500); }
+  $('#share').onclick = async () => {
+    if (!map || !settled) return;
+    const url = `${location.origin}${location.pathname}#${here()}${view()}`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { return await navigator.share({ title: 'Mars map', url }); } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); say('Link to this view copied'); } catch { prompt('Link to this view', url); }
+  };
+
+  // ---- Guided tours, from data/tours.json: a card for each stop, and between stops the map follows the rover's own path.
+  // Stop 0 is the whole path. A place tapped on the way opens its card; closing that one brings the tour's back.
+  let touring = null; const tracks = new Map();                     // tracks: each rover's stops, [lng, lat, sol]
+  function stopOf({ t, i }) {
+    if (!i) return { name: t.name, text: t.text, whole: true };
+    const s = t.stops[i - 1], n = s.now && byId.get(t.rover + '-rover');
+    return n ? { ...s, lon: n.lon, lat: n.lat, sol: n.sol, date: n.date, km: n.driven, ele: n.ele } : s;
+  }
+  function tour(t, i, fly = true) {
+    const was = touring?.t === t ? stopOf(touring) : null;
+    if (measuring) measure(false);
+    touring = { t, i };
+    if (!was) for (const k of ['rover', 'sample']) if (!KINDS.find(o => o.id === k).on) setKind(k, true);
+    if (!was && fly && layer === 'elevation') pick('color');
+    choose(null);
+    if (!fly) return;
+    const s = stopOf(touring);
+    if (s.whole) {
+      const all = t.stops.map(s => [s.lon, s.lat]), ends = f => [0, 1].map(k => f(...all.map(p => p[k])));
+      visit({ kind: 'rover', lon: s.lon, lat: all[0][1], bounds: byId.get(t.rover + '-rover')?.bounds || [ends(Math.min), ends(Math.max)] });
+    } else if (!along(t, was, s)) visit({ kind: 'rover', lon: s.lon, lat: s.lat }, s.z);
+  }
+  const dot = p => { map.getSource('spot')?.setData({ type: 'FeatureCollection', features: p ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }] : [] }); if (p) map.setLayoutProperty('spot', 'visibility', 'visible'); };
+  function leave() { if (touring) { touring = null; dot(); } }
+  const quit = () => { leave(); choose(null); };
+  function tell() {
+    const { t, i } = touring, s = stopOf(touring), last = t.stops.length, held = card.contains(document.activeElement), start = t.stops[0].ele, up = s.ele - start;
+    dot(s.whole || s.now || s.pinned ? null : [s.lon, s.lat]);
+    card.hidden = false;
+    card.innerHTML = `<button class="x" type="button" aria-label="End the tour"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <p class="type">${i ? `${esc(t.name)}, ${i} of ${last}` : `Tour, ${last} stops`}</p><h2>${esc(s.name)}</h2>
+      ${s.photo ? `<div class="photos one"><a href="${esc(s.photo.link)}" target="_blank" rel="noopener"><img src="data/tours/${esc(s.photo.file)}" alt="${esc(s.photo.text)}, full picture at NASA" width="640" height="360"><span>${esc(s.photo.text)}</span></a></div>` : ''}
+      <p class="origin">${esc(s.text)}</p>
+      ${s.whole ? '' : `<dl class="three"><div><dt>Sol ${s.sol.toLocaleString('en')}</dt><dd>${dated(s.date)}</dd></div><div><dt>Driven</dt><dd>${s.km.toFixed(1)} km</dd></div><div><dt>From landing</dt><dd>${up ? `${Math.abs(up).toLocaleString('en')} m ${up < 0 ? 'down' : 'up'}` : 'Start'}</dd></div></dl>`}
+      <footer class="steps">${i ? '<button type="button" class="back">Back</button>' : ''}<button type="button" class="next">${!i ? 'Start' : i < last ? 'Next' : 'Finish'}</button></footer>`;
+    card.querySelector('.x').onclick = quit;
+    card.querySelector('.back')?.addEventListener('click', () => tour(t, i - 1));
+    const next = card.querySelector('.next'); next.onclick = () => i < last ? tour(t, i + 1) : quit();
+    if (held) next.focus({ preventScroll: true });
+    if (i < last && t.stops[i].photo) new Image().src = 'data/tours/' + t.stops[i].photo.file;
+  }
+  // Flies from one stop to another the way the rover drove, higher up on long stretches. False if that way is not known, or the map is elsewhere.
+  function along(t, a, b) {
+    const c = map.getCenter(), all = tracks.get(t.rover);
+    if (quiet || !all || !a?.sol && a?.sol !== 0 || dist({ lng: a.lon, lat: a.lat }, c) > 1 || map.getZoom() < 12) return false;
+    const lo = Math.min(a.sol, b.sol), hi = Math.max(a.sol, b.sol), way = all.filter(p => p[2] > lo && p[2] < hi); if (a.sol > b.sol) way.reverse();
+    const line = [[c.lng, c.lat], ...way, [b.lon, b.lat]], sum = [0];
+    for (let i = 1; i < line.length; i++) sum.push(sum[i - 1] + dist({ lng: line[i - 1][0], lat: line[i - 1][1] }, { lng: line[i][0], lat: line[i][1] }));
+    const total = sum.at(-1); if (total < .02) return false;
+    const point = d => { let i = 1; while (i < line.length - 1 && sum[i] < d) i++; const f = clamp((d - sum[i - 1]) / (sum[i] - sum[i - 1] || 1), 0, 1); return [0, 1].map(k => line[i - 1][k] + (line[i][k] - line[i - 1][k]) * f); };
+    const smooth = d => { const w = Math.min(d, total - d, total * .08), ps = Array.from({ length: 9 }, (_, i) => point(d + w * (i - 4) / 4)); return [0, 1].map(k => ps.reduce((s, p) => s + p[k], 0) / 9); };
+    const duration = clamp(1800 + total * 900, 2500, 9000), from = map.getZoom(), most = near(b.lon, b.lat)?.closest || DEEP, to = Math.min(b.z, most);
+    const cruise = Math.log2(400 * duration / 1000 * FULL * Math.cos(b.lat * rad) / total), dip = Math.max(0, Math.min(from, to) - cruise);
+    led = true; map.stop();
+    if (map.getMaxZoom() < most) map.setMaxZoom(most);
+    let now = 0; const steer = () => ({ center: new maplibregl.LngLat(...smooth(now * total)), zoom: from + (to - from) * now - dip * Math.sin(Math.PI * now) ** 2 });
+    map.transformCameraUpdate = steer;
+    map.once('moveend', () => { if (map.transformCameraUpdate === steer) map.transformCameraUpdate = null; });
+    map.easeTo({ center: [b.lon, b.lat], zoom: to, duration, padding: room(), easing: x => now = x * x * (3 - 2 * x) });
+    return true;
+  }
+  addEventListener('hashchange', () => { if (map?.getLayer('path-edge')) fromHash(); });
 
   function offline() { if (window.INSTALLABLE && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is off:', e.message)); }
 
@@ -782,15 +908,15 @@
   const q = $('#q'), hits = $('#hits'), find = $('#find'); let found = [], at = 0, held = false;
   function search() {
     const t = plain(q.value.trim());
-    found = !t ? STARTERS.map(i => byId.get(i)).filter(Boolean)
-      : names.map(n => [n.key === t ? 0 : n.key.startsWith(t) ? 1 : n.key.includes(' ' + t) ? 2 : n.key.includes(t) ? 3 : n.also?.includes(t) ? 4 : 9, n]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, 40).map(r => r[1]);
+    found = !t ? [...tours, ...STARTERS.map(i => byId.get(i)).filter(Boolean)]
+      : [...tours.filter(o => t.length > 2 && o.key.includes(t)).map(o => [o.key.startsWith(t) || 'tours'.startsWith(t) ? -1 : 5, o]), ...names.map(n => [n.key === t ? 0 : n.key.startsWith(t) ? 1 : n.key.includes(' ' + t) ? 2 : n.key.includes(t) ? 3 : n.also?.includes(t) ? 4 : 9, n]).filter(r => r[0] < 9)].sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank || 0).slice(0, 40).map(r => r[1]);
     at = 0;
-    hits.innerHTML = found.length ? found.map((n, i) => `<li role="option" id="hit-${i}" data-i="${i}"><b>${esc(n.name)}</b><span>${esc(typeOf(n))}${n.km ? ', ' + (n.km < 10 ? n.km : Math.round(n.km).toLocaleString('en')) + ' km' : ''}</span></li>`).join('') : `<li class="none">No feature is called “${esc(q.value.trim())}”</li>`;
+    hits.innerHTML = found.length ? found.map((n, i) => `<li role="option" id="hit-${i}" data-i="${i}"><b>${esc(n.name)}</b><span>${n.stops ? `Tour, ${n.stops.length} stops` : esc(typeOf(n))}${n.km ? ', ' + (n.km < 10 ? n.km : Math.round(n.km).toLocaleString('en')) + ' km' : ''}</span></li>`).join('') : `<li class="none">No feature is called “${esc(q.value.trim())}”</li>`;
     hits.scrollTop = 0; mark(); openHits(true);
   }
   function mark() { hits.querySelectorAll('[role=option]').forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) li.scrollIntoView({ block: 'nearest' }); }); if (found.length) q.setAttribute('aria-activedescendant', 'hit-' + at); else q.removeAttribute('aria-activedescendant'); }
-  function openHits(on) { if (!on) held = false; hits.hidden = !on; find.classList.toggle('searching', on); q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen && !measuring; } }
-  function take(n) { if (!n || !map) return; q.value = ''; q.blur(); openHits(false); choose(n, true); }
+  function openHits(on) { if (!on) held = false; hits.hidden = !on; find.classList.toggle('searching', on); q.setAttribute('aria-expanded', on); if (on) card.hidden = true; else { card.hidden = !chosen && !measuring && !touring; } }
+  function take(n) { if (!n || !map) return; q.value = ''; q.blur(); openHits(false); if (n.stops) return tour(n, 0); leave(); choose(n, true); }
   q.addEventListener('focus', () => names.length && search());
   q.addEventListener('input', search);
   // A touch on the list takes the focus from the field before it counts as a click, so the list stays until something is picked or
@@ -808,6 +934,6 @@
   addEventListener('keydown', e => {
     if (e.target.matches('input[type=search]') || e.metaKey || e.ctrlKey || e.altKey) return;
     const l = LAYERS.find(l => l.key === e.key);
-    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'm' && map) measure(!measuring); else if (e.key === 'Escape' && menuOpen()) openMenu(false); else if (e.key === 'Escape' && map) measuring ? measure(false) : choose(null);
+    if (l) pick(l.id); else if (e.key === '/') { e.preventDefault(); q.focus(); } else if (e.key === 'm' && map) measure(!measuring); else if (e.key === 'Escape' && menuOpen()) openMenu(false); else if (e.key === 'Escape' && map) measuring ? measure(false) : touring && !chosen ? quit() : choose(null);
   });
 }

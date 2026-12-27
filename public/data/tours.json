@@ -1,0 +1,383 @@
+[
+ {
+  "id": "curiosity",
+  "rover": "curiosity",
+  "name": "Curiosity’s climb",
+  "text": "Curiosity landed on the floor of Gale crater in 2012 and has been climbing Mount Sharp since 2014. The layers get younger on the way up, so the drive reads like a history of how Mars dried out.",
+  "stops": [
+   {
+    "name": "Bradbury Landing",
+    "text": "The rover touched down here on 6 August 2012, with its goal in sight: Mount Sharp, 5 km tall.",
+    "lon": 137.441633,
+    "lat": -4.589467,
+    "z": 16,
+    "sol": 0,
+    "date": "2012-08-06",
+    "km": 0,
+    "ele": -4501,
+    "photo": {
+     "file": "c-landing.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA16105",
+     "text": "Base of Mount Sharp"
+    }
+   },
+   {
+    "name": "Yellowknife Bay",
+    "text": "Here Curiosity drilled into a rock for the first time. The powder was mud from the floor of an ancient freshwater lake, a place where microbes could have lived.",
+    "lon": 137.44913,
+    "lat": -4.589485,
+    "z": 15.5,
+    "sol": 182,
+    "date": "2013-02-09",
+    "km": 0.72,
+    "ele": -4520,
+    "photo": {
+     "file": "c-yellowknife.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA17595",
+     "text": "The drilling area"
+    }
+   },
+   {
+    "name": "Pahrump Hills",
+    "text": "The base of Mount Sharp, reached two years after landing. From here on the rover drives uphill, through layer after layer of old lake floor.",
+    "lon": 137.377464,
+    "lat": -4.662699,
+    "z": 15.5,
+    "sol": 759,
+    "date": "2014-09-24",
+    "km": 9.25,
+    "ele": -4461,
+    "photo": {
+     "file": "c-pahrump.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA18608",
+     "text": "Pahrump Hills"
+    }
+   },
+   {
+    "name": "Namib Dune",
+    "text": "The first active sand dunes ever studied up close anywhere but Earth. This one is about 4 m high. The wind moves the dunes here by up to a metre a year.",
+    "lon": 137.368018,
+    "lat": -4.680045,
+    "z": 15.5,
+    "sol": 1196,
+    "date": "2015-12-17",
+    "km": 11.91,
+    "ele": -4420,
+    "photo": {
+     "file": "c-namib.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA20281",
+     "text": "Namib Dune, 4 m high"
+    }
+   },
+   {
+    "name": "Murray Buttes",
+    "text": "These hills are what is left of a layer of sandstone. The wind piled up its sand as dunes, after the lower part of Mount Sharp had already formed.",
+    "lon": 137.353138,
+    "lat": -4.695388,
+    "z": 15.5,
+    "sol": 1454,
+    "date": "2016-09-08",
+    "km": 14.14,
+    "ele": -4380,
+    "photo": {
+     "file": "c-buttes.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA21042",
+     "text": "Between the buttes"
+    }
+   },
+   {
+    "name": "Vera Rubin Ridge",
+    "text": "A ridge of layered rock rich in hematite, an iron mineral that was spotted from orbit. Curiosity climbed it in September 2017 and explored it for more than a year.",
+    "lon": 137.374086,
+    "lat": -4.726363,
+    "z": 15.5,
+    "sol": 1850,
+    "date": "2017-10-19",
+    "km": 17.63,
+    "ele": -4174,
+    "photo": {
+     "file": "c-ridge.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA21850",
+     "text": "The ridge from below"
+    }
+   },
+   {
+    "name": "Mary Anning",
+    "text": "Three samples were drilled here in 2020, at a spot named after the fossil hunter. The region around it is rich in clay, and scientists think it once suited life.",
+    "lon": 137.391138,
+    "lat": -4.729307,
+    "z": 15.5,
+    "sol": 2838,
+    "date": "2020-07-31",
+    "km": 23.07,
+    "ele": -4128,
+    "photo": {
+     "file": "c-anning.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24173",
+     "text": "Selfie at Mary Anning"
+    }
+   },
+   {
+    "name": "Mont Mercou",
+    "text": "A cliff 6 m tall. The rover drilled at its foot, then drove to the top and looked back over the crater.",
+    "lon": 137.412544,
+    "lat": -4.735386,
+    "z": 15.5,
+    "sol": 3060,
+    "date": "2021-03-16",
+    "km": 24.89,
+    "ele": -4073,
+    "photo": {
+     "file": "c-mercou.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24543",
+     "text": "Mont Mercou, left of the rover"
+    }
+   },
+   {
+    "name": "Marker Band Valley",
+    "text": "The ripples in these rocks were made by waves on a shallow lake, the clearest sign of waves the rover has found. It was a surprise: this high up, Mars was thought to be drying out.",
+    "lon": 137.396469,
+    "lat": -4.761346,
+    "z": 15.5,
+    "sol": 3684,
+    "date": "2022-12-17",
+    "km": 29.17,
+    "ele": -3859,
+    "photo": {
+     "file": "c-ripples.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA25732",
+     "text": "The rippled rocks"
+    }
+   },
+   {
+    "name": "Gediz Vallis channel",
+    "text": "On 30 May 2024 the rover drove over a rock and cracked it open. Inside were yellow crystals of pure sulfur, never found on Mars before.",
+    "lon": 137.408864,
+    "lat": -4.785707,
+    "z": 15.5,
+    "sol": 4200,
+    "date": "2024-05-30",
+    "km": 31.99,
+    "ele": -3688,
+    "photo": {
+     "file": "c-sulfur.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26309",
+     "text": "Sulfur, 13 cm across"
+    }
+   },
+   {
+    "name": "Boxwork ridges",
+    "text": "From orbit these low ridges look like spiderwebs. Groundwater left minerals in cracks billions of years ago, and wind has since worn away the softer rock between them.",
+    "lon": 137.385926,
+    "lat": -4.797816,
+    "z": 15.5,
+    "sol": 4541,
+    "date": "2025-05-15",
+    "km": 34.79,
+    "ele": -3655,
+    "photo": {
+     "file": "c-boxwork.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26559",
+     "text": "Boxwork country"
+    }
+   },
+   {
+    "now": true,
+    "name": "Where it is now",
+    "text": "The rover after its latest drive on NASA’s map. This stop moves along with it.",
+    "z": 15.5,
+    "lon": 137.389694,
+    "lat": -4.829149,
+    "sol": 5109,
+    "date": "2026-12-20",
+    "km": 38.58,
+    "ele": -3434
+   }
+  ]
+ },
+ {
+  "id": "perseverance",
+  "rover": "perseverance",
+  "name": "Perseverance’s route",
+  "text": "Perseverance landed in Jezero crater in 2021 to look for signs of ancient life and to collect samples. It has crossed the crater floor, climbed an old river delta and left over the rim.",
+  "stops": [
+   {
+    "name": "Octavia E. Butler Landing",
+    "text": "The landing site is named after the science fiction author. From here the rover could already see a remnant of the river delta it came for, 2.3 km away.",
+    "lon": 77.450886,
+    "lat": 18.444627,
+    "z": 16,
+    "sol": 0,
+    "date": "2021-02-18",
+    "km": 0,
+    "ele": -2570,
+    "photo": {
+     "file": "p-landing.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24485",
+     "text": "The delta from here"
+    }
+   },
+   {
+    "name": "Wright Brothers Field",
+    "text": "On 19 April 2021 the Ingenuity helicopter took off here: the first powered, controlled flight on another planet. It went on to fly 72 times.",
+    "lon": 77.45102,
+    "lat": 18.444864,
+    "z": 16.5,
+    "sol": 58,
+    "date": "2021-04-19",
+    "km": 0.27,
+    "ele": -2569,
+    "photo": {
+     "file": "p-flight.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24584",
+     "text": "Its shadow, first flight"
+    }
+   },
+   {
+    "name": "Rochette",
+    "text": "The first rock cores of the mission come from this rock. Both are igneous: the crater floor was once molten rock, not lake mud.",
+    "lon": 77.444365,
+    "lat": 18.430741,
+    "z": 15.5,
+    "sol": 196,
+    "date": "2021-09-08",
+    "km": 2.17,
+    "ele": -2575,
+    "pinned": true,
+    "photo": {
+     "file": "p-rochette.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24840",
+     "text": "Rochette, two holes"
+    }
+   },
+   {
+    "name": "Wildcat Ridge",
+    "text": "Part of the delta, where a river flowed into a lake. Scientists count this area among the best places on Mars to look for signs of ancient microbes. The rover took two cores.",
+    "lon": 77.405889,
+    "lat": 18.458637,
+    "z": 15.5,
+    "sol": 518,
+    "date": "2022-08-04",
+    "km": 11.78,
+    "ele": -2523,
+    "pinned": true,
+    "photo": {
+     "file": "p-wildcat.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA24928",
+     "text": "Two cores, one test patch"
+    }
+   },
+   {
+    "name": "Three Forks",
+    "text": "Ten sample tubes lie on the ground here, set down between December 2022 and January 2023. They are a backup, in case the rover cannot hand over the ones it carries.",
+    "lon": 77.408447,
+    "lat": 18.453372,
+    "z": 16,
+    "sol": 690,
+    "date": "2023-01-28",
+    "km": 14.0,
+    "ele": -2545,
+    "photo": {
+     "file": "p-depot.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA25681",
+     "text": "Selfie at the depot"
+    }
+   },
+   {
+    "name": "Belva Crater",
+    "text": "A crater 0.9 km wide in the top of the delta. Steep layers in its wall may be the remains of a large sandbar in the river.",
+    "lon": 77.369008,
+    "lat": 18.482929,
+    "z": 14.6,
+    "sol": 772,
+    "date": "2023-04-22",
+    "km": 18.52,
+    "ele": -2424,
+    "photo": {
+     "file": "p-belva.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA25889",
+     "text": "View across Belva"
+    }
+   },
+   {
+    "name": "Bunsen Peak",
+    "text": "A rock of carbonate cemented by silica. On Earth, both are known for preserving signs of ancient life.",
+    "lon": 77.327203,
+    "lat": 18.491833,
+    "z": 15.5,
+    "sol": 1088,
+    "date": "2024-03-12",
+    "km": 24.87,
+    "ele": -2383,
+    "pinned": true,
+    "photo": {
+     "file": "p-bunsen.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26312",
+     "text": "Bunsen Peak, enhanced color"
+    }
+   },
+   {
+    "name": "Cheyava Falls",
+    "text": "This rock has “leopard spots”. On Earth, spots like these can come from chemical reactions that feed microbes. They can also form without life, so the sample would have to be studied on Earth.",
+    "lon": 77.305191,
+    "lat": 18.497484,
+    "z": 15.5,
+    "sol": 1215,
+    "date": "2024-07-21",
+    "km": 27.43,
+    "ele": -2354,
+    "pinned": true,
+    "photo": {
+     "file": "p-cheyava.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26344",
+     "text": "Selfie with Cheyava Falls"
+    }
+   },
+   {
+    "name": "Lookout Hill",
+    "text": "The top of the crater rim. After a long climb the rover looked out beyond Jezero for the first time.",
+    "lon": 77.268527,
+    "lat": 18.457528,
+    "z": 15.5,
+    "sol": 1354,
+    "date": "2024-12-10",
+    "km": 32.26,
+    "ele": -1786,
+    "photo": {
+     "file": "p-lookout.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26511",
+     "text": "First view over the rim"
+    }
+   },
+   {
+    "name": "Witch Hazel Hill",
+    "text": "The impact that made Jezero some 3.9 billion years ago threw up rocks from deep down. They may be among the oldest anywhere in the solar system. The rover sampled four rocks here.",
+    "lon": 77.264745,
+    "lat": 18.460553,
+    "z": 15.5,
+    "sol": 1401,
+    "date": "2025-01-28",
+    "km": 32.93,
+    "ele": -1820,
+    "pinned": true,
+    "photo": {
+     "file": "p-witch.webp",
+     "link": "https://photojournal.jpl.nasa.gov/catalog/PIA26573",
+     "text": "Leaving Witch Hazel Hill"
+    }
+   },
+   {
+    "now": true,
+    "name": "Where it is now",
+    "text": "The rover after its latest drive on NASA’s map. This stop moves along with it.",
+    "z": 15.5,
+    "lon": 77.232744,
+    "lat": 18.435564,
+    "sol": 2072,
+    "date": "2026-12-18",
+    "km": 45.28,
+    "ele": -1938
+   }
+  ]
+ }
+]

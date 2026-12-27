@@ -82,6 +82,16 @@ The other four are final and do not update:
 
 All four were compiled by [azmth.space](https://azmth.space/mars/data) (CC BY 4.0). Three did not line up with the CTX mosaic, by 170 m to 1.3 km, so they were moved, without turning or stretching them, until spots where the lander, the rover or its tracks show in HiRISE sat right; `tools/build_rovers.mjs` says how. Those spots come from [orrery](https://github.com/chipi/orrery). Distances are the agencies' odometer figures. Sojourner's 100 m or so beside Pathfinder are left out: too small to see here, and its records do not say which way was north.
 
+## Guided tours
+
+Two tours, Curiosity's climb (12 stops) and Perseverance's route (11), start from the empty search field, from the search word "tour" or from the rovers' cards. Between stops the map flies along the rover's own path, higher up on long stretches; with reduced motion switched on it jumps. A place tapped on the way opens its card, and closing that one brings the tour's back. The last stop is wherever the rover is now.
+
+Stops, texts and photos are in `public/data/tours.json` and `public/data/tours/`. Positions, distances and heights come from NASA's rover waypoints, the facts from the captions of the photos, which are cropped and link to their originals. The photos are NASA/JPL-Caltech, those by Mastcam, MAHLI and Mastcam-Z also MSSS or ASU/MSSS. To add a tour, add an entry to the file; `sol` ties a stop to the rover's path.
+
+## Links
+
+The link button copies a link to exactly what the map shows, or opens the share sheet on phones and tablets. `#insight` alone flies to a place; `#insight@4.50057,135.62059,17.8z,25b,60p,ctx,3d` also gives the center (latitude, longitude), zoom, bearing, tilt, layer and 3D terrain. The place may be missing, `globe` in place of the zoom fits the whole globe to the screen, and `40mix`, `flat` and `sea` stand for the CTX blend, the flat map and the shoreline. `#tour-curiosity/9` opens a tour at a stop. A larger screen shows more around the same center. A line being measured and the name switches are not part of a link.
+
 ## Measuring
 
 The ruler button, or `M`, measures: tap where a line starts and where it ends, and more taps continue it. The card shows its length along the surface, the heights along it and the highest and lowest points; slide along the profile to find a spot on the map. Lines take the shortest way over the globe. Heights come from the same live 200 m blend as the Elevation layer, coarser for long lines, or from the shipped heights (2.6 km) when the server cannot be reached.
