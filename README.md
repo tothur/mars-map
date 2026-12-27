@@ -41,6 +41,8 @@ The color of the wider area comes from 197 photos in Gale and 270 near Jezero, a
 
 Oxia Planum, where Rosalind Franklin is to land (334.4 to 336.9° E, 17.3 to 19.0° N), is made of single photos only: 137 of them cover 6,700 km², the whole landing area with hardly a gap. With no mosaic to fit, they are lined up with CTX itself. They land within 2 m of it in four test spots. The color comes from 214 photos; 70% of the ground has no color photo, and hidden strips are guessed back to within 1 step in 255, under 4 for 95% of pixels.
 
+Opportunity's whole route, Endeavour crater and the ground to its south (354.2 to 355.1° E, 1.8 to 2.9° S) are done the same way: 30 photos cover 1,450 km². In four test spots they land within 3 m of CTX on open ground and 17 m on Endeavour's steep rim. The color comes from 88 photos and is guessed on 64% of the ground, typically to within 1 step in 255, under 5 for 95% of pixels. CTX is almost black on Endeavour's floor; the photos are shown brighter there than CTX (`floor` in `tools/hirise_photos/common.py`).
+
 Some of that server's 200 m height tiles are damaged: they hold another place's heights or do not open, most of them around 100 to 180° E near the equator. `geo-worker.js` therefore compares every height tile with the shipped MOLA heights and, where one is wrong, uses the level above (400 m). Around Gale, `tiles/heights/` has 28 tiles rebuilt at full detail from USGS's original by `tools/bake_heights.py` (listed as `MENDED` in `sources.js`).
 
 CTX is damaged there too: many tiles at levels 5, 8 and 9 are cut off or show another place. Those down to level 10 are compared with the shipped CTX and put together from finer tiles where they are wrong.

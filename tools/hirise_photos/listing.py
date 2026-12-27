@@ -25,7 +25,7 @@ def one(n):
     from field import shifter
     b,(r,),ok=load(n,shifter(FIT[n],W,H)); R=np.asarray(REF[b[0]:b[1],b[2]:b[3]]).astype(np.float32); m=ok&(R>0); q=lambda v:nd.zoom(v,1/4,order=0) if 0 else v[::4,::4]; m4=q(nd.uniform_filter(m.astype(np.float32),4)); r4=q(nd.uniform_filter(np.where(m,r,0),4)); R4=q(nd.uniform_filter(np.where(m,R,0),4)); sg=28.
     f=lambda v:nd.gaussian_filter(v,sg)+1e-3*nd.gaussian_filter(v,sg*4)+1e-6*v.mean(); w=f(m4); dark=f(r4)/w; light=f(R4)/w; yy=np.clip((Y-b[0])/4,0,m4.shape[0]-1); xx=np.clip((X-b[2])/4,0,m4.shape[1]-1); g=lambda v:nd.map_coordinates(v,[yy,xx],order=1)
-    dk,lt=g(dark),g(light); dn=(dk-o)/s+o/s   # in stored numbers, offset included
+    dk,lt=g(dark),g(light); lt=(lt**4+SITES[site].get('floor',0)**4)**.25; dn=(dk-o)/s+o/s   # in stored numbers, offset included
     e=nd.binary_erosion(m,iterations=8); up=lambda v:nd.map_coordinates(v,[np.minimum(np.mgrid[0:m.shape[0],0:m.shape[1]][i]/4,v.shape[i]-1) for i in(0,1)],order=1)
     a=r/up(dark)-1; B=R/up(light)-1; sm=lambda v:nd.gaussian_filter(np.where(m,v,0),1.5); c=float(np.percentile(np.abs(sm(B)[e]),70)/np.percentile(np.abs(sm(a)[e]),70))
     return dict(n=n,k=round(k,8),left=round(c0,2),top=round(r0,2),zero=round(o/s,1),contrast=round(float(np.clip(c,.8,SITES[site].get('contrast',3.2))),2),y=ya,x=xa,h=yb-ya,w=xb-xa,dy=np.round(-dy.ravel()*20).astype(int).tolist(),dx=np.round(-dx.ravel()*20).astype(int).tolist(),dark=np.round(dn.ravel()).astype(int).tolist(),light=np.round(lt.ravel()).astype(int).tolist(),sizes=sizes(n))
