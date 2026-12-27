@@ -61,6 +61,8 @@ Live tiles come from `astro.arcgis.com`. If that cannot be reached the map keeps
 
 ## Rover paths
 
+All 31 samples Perseverance has collected, at the 23 rocks they came from, are amber pins on its route (`public/data/samples.json`, photos in `public/data/samples/`). The facts are from NASA's [sample table](https://science.nasa.gov/mission/mars-2020-perseverance/mars-rock-samples/) of December 2026 and, for Singita, the mission blog. A pin is where the rover stood: samples 1 to 18 as given in the mission's initial reports, the later ones from its route on the day of drilling. The rock photos are the ones on NASA's page, or raw Navcam, Mastcam-Z and WATSON pictures; the sample photos look down the open tube (CacheCam), except Atsá, seen in the drill bit. All are NASA/JPL-Caltech, Mastcam-Z's also ASU/MSSS, cropped, and each links to its original. The list does not update by itself.
+
 The routes of six explorers, with a dot and the sol for each stop close up. Curiosity's and Perseverance's come from the public files behind NASA's own location maps (`mars.nasa.gov/mmgis-maps`) and update by themselves: when the map opens, every hour while it stays open and on coming back to it, `public/rover-worker.js` asks NASA for each rover's last stop (1 KB) and reads the whole path only if the rover has moved. The newest copy is kept for next time. `public/data/rovers.json` is what shows before that, or if NASA cannot be reached; `node tools/build_rovers.mjs` refreshes it.
 
 Lines are thinned to within 0.4 m. Distance driven is NASA's figure, and the date of the latest drive is worked out from its sol.

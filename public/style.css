@@ -55,6 +55,10 @@ claude-share{display:contents}
 #card .graph .grid{stroke:#fff3;stroke-width:1}#card .graph .turn{stroke:#fff6;stroke-width:1;stroke-dasharray:2 3}#card .graph .at{stroke:#fff;stroke-width:1}#card .graph circle{fill:#fff}
 #card .edit{position:absolute;right:52px;top:14px;display:flex;gap:6px}#card .edit button{height:36px;padding:0 13px;border-radius:18px;background:#ffffff24;font-size:14px}
 #card .probe{margin:2px 0 10px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+#card .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}#card .tabs button{min-height:36px;padding:0 13px;border-radius:18px;background:#ffffff24;font-size:14px}#card .tabs [aria-pressed=true]{background:var(--dusk);color:#0c1c29}
+#card .photos{display:flex;gap:8px;margin-top:12px}#card .photos a{position:relative;flex:1;min-width:0;border-radius:14px;overflow:hidden;background:#fff1}#card .photos img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover}
+#card .photos span{position:absolute;left:6px;bottom:6px;padding:2px 8px;border-radius:9px;background:#0009;color:#fff;font-size:12px}
+#card .photos~.origin{max-height:none}#card dd small{display:block;font-size:13px;color:var(--soft)}
 #card .now{color:var(--dusk);text-decoration:underline;text-underline-offset:3px}
 #card footer{display:flex;gap:10px;margin-top:18px}
 #card footer>*{flex:1;display:grid;place-items:center;min-height:44px;border-radius:22px;text-decoration:none;color:var(--ink);background:#ffffff24}

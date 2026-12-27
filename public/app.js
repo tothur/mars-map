@@ -8,7 +8,7 @@
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   const KINDS = [
-    { id: 'landing', name: 'Landing sites', on: true, dot: '#8ff0bb' }, { id: 'rover', name: 'Rover paths', on: true, dot: '#8ff0bb' },
+    { id: 'landing', name: 'Landing sites', on: true, dot: '#8ff0bb' }, { id: 'rover', name: 'Rover paths', on: true, dot: '#8ff0bb' }, { id: 'sample', name: 'Rock samples', on: true, dot: '#ffc56e' },
     { id: 'region', name: 'Regions', on: true }, { id: 'crater', name: 'Craters', on: true }, { id: 'valley', name: 'Valleys', on: true, dot: '#a9d4f5' },
     { id: 'mountain', name: 'Mountains', on: false, dot: '#ffd98a' }, { id: 'albedo', name: 'Albedo areas', on: false, dot: '#ffc08a' }, { id: 'other', name: 'Other', on: false }
   ];
@@ -156,7 +156,7 @@
   const beside = ['literal', ['left', [.8, 0], 'right', [-.8, 0], 'top', [0, .7], 'bottom', [0, -.7]]];
   const lettering = {
     'text-field': ['case', ['==', ['get', 'kind'], 'region'], ['upcase', ['get', 'name']], ['get', 'name']],
-    'text-font': kind({ landing: ['literal', ['Mars Semibold']], rover: ['literal', ['Mars Semibold']], region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
+    'text-font': kind({ sample: ['literal', ['Mars Semibold']], landing: ['literal', ['Mars Semibold']], rover: ['literal', ['Mars Semibold']], region: ['literal', ['Mars Semibold']], mountain: ['literal', ['Mars Semibold']], valley: ['literal', ['Mars Medium Italic']], albedo: ['literal', ['Mars Medium Italic']] }, ['literal', ['Mars Medium']]),
     'text-size': by(
       1, kind({ region: km(300, 11, 4000, 14), valley: km(300, 12, 3000, 16) }, 12),
       4, kind({ region: km(300, 13, 4000, 20), valley: km(200, 13, 3000, 20), crater: km(20, 12, 400, 15) }, 13),
@@ -165,12 +165,12 @@
     'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 3,
     // Landing sites are a pin with the name beside it, on whichever side has room; every other name sits on its feature,
     // except that a crater with a lander in it may step aside for the lander's name.
-    'icon-image': kind({ landing: ['get', 'pin'], rover: ['get', 'pin'] }, ''), 'icon-allow-overlap': true, 'text-optional': true, 'text-justify': 'auto',
-    'text-variable-anchor-offset': kind({ landing: beside, rover: beside }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
+    'icon-image': kind({ sample: ['get', 'pin'], landing: ['get', 'pin'], rover: ['get', 'pin'] }, ''), 'icon-allow-overlap': true, 'text-optional': true, 'text-justify': 'auto',
+    'text-variable-anchor-offset': kind({ landing: beside, rover: beside, sample: beside }, ['case', ['get', 'aside'], ['literal', ['center', [0, 0], 'top', [0, 1.1], 'bottom', [0, -1.1]]], ['literal', ['center', [0, 0]]]])
   };
   const lettered = {
-    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', 'planned', '#bfe2ff', '#b8f7d4'], rover: '#fff', valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
-    'text-halo-color': kind({ landing: '#0b1f17f0', rover: '#0b1f17f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
+    'text-color': kind({ landing: ['match', ['get', 'pin'], 'lost', '#ffc2ae', 'planned', '#bfe2ff', '#b8f7d4'], rover: '#fff', sample: '#ffdca3', valley: '#cbe7ff', mountain: '#ffe2a8', albedo: '#ffdcb8', other: '#f4e6da' }, ink),
+    'text-halo-color': kind({ landing: '#0b1f17f0', rover: '#0b1f17f0', sample: '#241603f0', valley: '#0e1a26e6' }, shade), 'text-halo-width': 1.4, 'text-halo-blur': .6
   };
   const onNow = () => ['all', ['in', ['get', 'kind'], ['literal', KINDS.filter(k => k.on).map(k => k.id)]], ['>=', ['zoom'], ['get', 'from']], ['!=', ['get', 'id'], chosen?.id || '']];
   const PATHS = ['path-edge', 'path', 'flight', 'stops', 'sols'], paths = () => KINDS.find(k => k.id === 'rover').on ? 'visible' : 'none';
@@ -297,12 +297,16 @@
 
   const landings = fetch(new URL('data/landings.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { console.warn('No landing sites:', e.message); return []; });
 
-  Promise.all([list, landings, covered, ...fonts]).then(([data, sites]) => {
-    names = [...sites, ...data];
+  // Where Perseverance took its samples, one entry per rock. Each has one or more samples, all found by their own names too.
+  const rocks = fetch(new URL('data/samples.json', document.baseURI)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { console.warn('No samples:', e.message); return []; });
+
+  Promise.all([list, landings, rocks, covered, ...fonts]).then(([data, sites, drilled]) => {
+    names = [...sites, ...drilled, ...data];
     for (const n of names) {
       n.key = plain(n.name); byId.set(n.id, n);
       n.aside = n.kind === 'crater' && sites.some(s => dist({ lat: s.lat, lng: s.lon }, { lat: n.lat, lng: n.lon }) < n.km / 2);
       if (n.kind === 'landing') { n.from = 0; n.rank = -1e5 + (n.ok ? 0 : 1e4); n.also = plain(n.also); continue; }
+      if (n.kind === 'sample') { n.from = 9.5; n.rank = -1.5e5 + n.samples[0].sol; n.also = plain('perseverance samples core rock ' + n.place + ' ' + n.samples.map(s => s.name).join(' ')); continue; }
       // First zoom at which a name may appear: when the feature is wide enough on screen to deserve one.
       const need = { region: 30, crater: 16, valley: 40, mountain: 26, albedo: 40, other: 40 }[n.kind];
       n.from = clamp(+Math.log2(need * FULL / (n.km || (n.kind === 'albedo' ? 900 : 60))).toFixed(2), 0, 8);
@@ -315,7 +319,7 @@
     q.placeholder = `Search ${names.length.toLocaleString('en')} names`;
     KINDS.forEach(k => { $(`#kind-${k.id}`).parentElement.lastElementChild.textContent = (names.filter(n => n.kind === k.id).length || '').toLocaleString('en'); });
   }
-  const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' ? 'rover' : n.planned ? 'planned' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
+  const label = () => map.getSource('names').setData({ type: 'FeatureCollection', features: names.map(n => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: { id: n.id, name: n.name, kind: n.kind, km: n.km, from: n.from, rank: n.rank, pin: n.kind === 'rover' || n.kind === 'sample' ? n.kind : n.planned ? 'planned' : n.ok ? 'landed' : 'lost', aside: !!n.aside } })) });
 
   // ---- Rover paths: rover-worker.js brings the copy at hand, then a newer one from NASA if the rover has moved.
   // Asked when the map opens, every hour while it stays open, and on coming back to it.
@@ -356,11 +360,13 @@
   }
 
   // Solid pin: it landed and worked. Hollow pin: it was lost. White: a rover, where it is now. Dashed ring: a landing still to come.
-  function pin(ok, rover, planned) {
+  // Amber: a rock that was sampled.
+  function pin(ok, rover, planned, sample) {
     const g = Object.assign(document.createElement('canvas'), { width: 54, height: 54 }).getContext('2d'), dot = (r, c) => { g.fillStyle = c; g.beginPath(); g.arc(27, 27, r, 0, 7); g.fill(); };
     g.shadowColor = '#000c'; g.shadowBlur = 7; dot(18, '#0b1f17'); g.shadowBlur = 0;
     if (rover) { dot(16, '#fff'); dot(10, '#1f9d63'); return g.getImageData(0, 0, 54, 54); }
     if (planned) { dot(17, '#0b1a2a'); g.strokeStyle = '#a9d8ff'; g.lineWidth = 4.5; g.setLineDash([Math.PI * 14 / 4 * .62, Math.PI * 14 / 4 * .38]); g.beginPath(); g.arc(27, 27, 14, 0, 7); g.stroke(); dot(5.5, '#fff'); return g.getImageData(0, 0, 54, 54); }
+    if (sample) { dot(14, '#ffc56e'); dot(8.5, '#241603'); dot(4.5, '#ffc56e'); return g.getImageData(0, 0, 54, 54); }
     dot(15, ok ? '#b8f7d4' : '#ffa88e'); dot(10, '#0b1f17'); if (ok) dot(6.5, '#fff');
     return g.getImageData(0, 0, 54, 54);
   }
@@ -413,7 +419,7 @@
     map.on('error', e => { if (!String(e.sourceId).endsWith('-live')) console.warn(e.error?.message || e); });
     map.on('load', () => {
       for (const ok of [true, false]) map.addImage(ok ? 'landed' : 'lost', pin(ok), { pixelRatio: 3 });
-      map.addImage('rover', pin(true, true), { pixelRatio: 3 }); map.addImage('planned', pin(true, false, true), { pixelRatio: 3 });
+      map.addImage('rover', pin(true, true), { pixelRatio: 3 }); map.addImage('planned', pin(true, false, true), { pixelRatio: 3 }); map.addImage('sample', pin(true, false, false, true), { pixelRatio: 3 });
       label();
       paintLayers();
       if (saved.relief) setRelief(true);
@@ -453,7 +459,7 @@
     const near = names.filter(n => (n === chosen || (on.has(n.kind) && z >= n.from)) && dist(at, { lat: n.lat, lng: n.lon }) < 1500);     // never the far side of the globe
     let best = null, close = 20;
     for (const n of near.sort((a, b) => (b === chosen) - (a === chosen) || a.rank - b.rank)) {
-      const { x, y } = map.project([n.lon, n.lat]), wide = n.kind === 'region' ? 12 : 7.5, lines = [''], d = Math.hypot(p.x - x, p.y - y), pin = n.kind === 'landing' || n.kind === 'rover';
+      const { x, y } = map.project([n.lon, n.lat]), wide = n.kind === 'region' ? 12 : 7.5, lines = [''], d = Math.hypot(p.x - x, p.y - y), pin = ['landing', 'rover', 'sample'].includes(n.kind);
       if (d < close) { if (pin) return n; close = d; best = n; }
       for (const w of n.name.split(' ')) { const l = lines.length - 1; if (lines[l] && (lines[l] + w).length * wide > 120) lines.push(w); else lines[l] += (lines[l] && ' ') + w; }
       const w = Math.max(...lines.map(l => l.length)) * wide, h = lines.length * 8 + 2;
@@ -613,6 +619,7 @@
     try { history.replaceState(null, '', n ? '#' + n.id : location.pathname + location.search); } catch { }
     if (!n) { if (led) { led = false; map.easeTo({ padding: edges(), duration: quiet ? 0 : 500 }); } return; }
     if (!KINDS.find(k => k.id === n.kind).on) setKind(n.kind, true);
+    if (n.kind === 'sample') { rock(n, 0); if (fly) visit(n, 16); return; }
     const size = n.km ? `<div><dt>${n.kind === 'crater' ? 'Diameter' : 'Extent'}</dt><dd>${n.km.toLocaleString('en')} km</dd></div>` : '';
     const facts = n.kind === 'rover'
       ? `<div><dt>${n.flights ? 'Flown' : 'Driven'}</dt><dd>${n.driven.toFixed(1)} km</dd></div><div><dt>${n.flights ? 'Last flight' : n.done ? 'Last recorded' : 'Latest drive'}</dt><dd>${new Date(n.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</dd></div><div><dt>Position</dt><dd>${place(n.lon, n.lat).replace(', ', '<i>, </i><br>')}</dd></div><div><dt>${n.flights ? 'Flights' : 'Sol'}</dt><dd>${(n.flights || n.sol).toLocaleString('en')}</dd></div>`
@@ -631,6 +638,23 @@
     if (n.kind !== 'rover') exact(n.lon, n.lat, 8, h => { if (chosen === n) $('#card-ele').textContent = metres(h); }).catch(() => { if (chosen === n) $('#card-ele').textContent = 'Not available'; });
     if (fly) visit(n);
   }
+  // A sampled rock: a tab for each sample, a photo of the rock and one of the sample, and what is known of it
+  const dated = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  function rock(n, i) {
+    const s = n.samples[i], many = n.samples.length > 1;
+    const photo = (p, what, alt) => p ? `<a href="${esc(p.link)}" target="_blank" rel="noopener"><img src="data/samples/${esc(p.file)}" alt="${esc(alt)}" width="320" height="240"><span>${what}</span></a>` : '';
+    card.innerHTML = `<button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <p class="type">${esc(n.type)}, ${esc(n.place)}</p><h2>${esc(n.name)}</h2>
+      ${many ? `<div class="tabs" role="group" aria-label="Samples from this rock">${n.samples.map((t, j) => `<button type="button" aria-pressed="${j === i}">${esc(t.name)}</button>`).join('')}</div>` : ''}
+      <div class="photos">${photo(s.rock, 'Rock', `${n.name}, full picture at NASA`)}${photo(s.photo, 'Sample', `${s.name}, full picture at NASA`)}</div>
+      <p class="origin">${many || s.name === n.name ? '' : `<b>${esc(s.name)}.</b> `}${esc(s.text)}</p>
+      <dl><div><dt>${esc(s.when)}</dt><dd>${dated(s.date)}<small>sol ${s.sol.toLocaleString('en')}</small></dd></div><div><dt>Material</dt><dd>${esc(s.material)}</dd></div><div><dt>${esc(s.sizeName || 'Core length')}</dt><dd>${esc(s.size)}</dd></div><div><dt>Tube is</dt><dd>${esc(s.where)}</dd></div></dl>
+      <footer><button type="button" class="go">Zoom to</button><a href="${esc(s.link)}" target="_blank" rel="noopener">NASA page</a></footer>`;
+    card.querySelector('.x').onclick = () => choose(null);
+    card.querySelector('.go').onclick = () => visit(n, near(n.lon, n.lat) ? 17 : DEEP);
+    card.querySelectorAll('.tabs button').forEach((b, j) => b.onclick = () => { rock(n, j); card.querySelectorAll('.tabs button')[j].focus({ preventScroll: true }); });
+  }
+
   // ---- Measure: taps make a line, the card shows its length and the heights along it
   const legs = [], STEPS = 360, far = km => km < 1 ? `${Math.round(km * 1000)} m` : km < 100 ? `${km.toFixed(km < 10 ? 2 : 1)} km` : `${Math.round(km).toLocaleString('en')} km`;
   let measuring = false, sum = 0;
