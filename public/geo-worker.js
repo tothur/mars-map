@@ -129,22 +129,29 @@ async function ctxTile(base, level, row, col) {
   return up && picture.part(up, row, col);
 }
 
-// ---- Color close up: CTX has the detail, Viking the color. Both are averaged over cells of 2.6 km, and how they differ there,
-// blended from cell to cell, turns CTX's grey into Viking's color and brightness.
-const CELL = 16, ACROSS = S / CELL, FROM = 7, tones = new Map(), USUAL = [1.22, .92, .86];
-function tone(viking, ctx, row, col) {
-  const name = row + '/' + col;
+// ---- Color from zoom 6 on: CTX has the detail, Viking the color. Both are averaged over cells, and how they differ there, blended from
+// cell to cell, turns CTX's grey into Viking's color and brightness. The cells are 20 km wide: smaller ones would paint Viking's sunlit
+// and shaded slopes over CTX, where the sun stood elsewhere. Near the poles that would mix ice and ground, so Viking stays as it is
+// there until zoom 9, and then the cells are 2.6 km.
+const WIDE_CELLS = { from: 5, cell: 32 }, FINE_CELLS = { from: 7, cell: 16 }, FROM = WIDE_CELLS.from, tones = new Map(), USUAL = [1.22, .92, .86];
+function tone(cells, viking, ctx, row, col) {
+  const { from, cell } = cells, wide = cells === WIDE_CELLS, name = `${from}/${row}/${col}`, across = S / cell;
   let p = tones.get(name);
   if (p) tones.delete(name);
-  else p = Promise.all([load(viking, FROM, row, col, picture.read, picture.join), load(ctx, FROM, row, col, picture.read, picture.join)]).then(([v, g]) => {
-    const o = new Float32Array(ACROSS * ACROSS * 3);
+  else p = Promise.all([load(viking, from, row, col, picture.read, picture.join), load(ctx, from, row, col, picture.read, picture.join)]).then(([v, g]) => {
+    const o = new Float32Array(across * across * 3);
     if (!v || !g) throw new Error('no color');
-    for (let j = 0, k = 0; j < ACROSS; j++) for (let i = 0; i < ACROSS; i++, k += 3) {
-      const t = [0, 0, 0]; let l = 0;
-      for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) { const q = ((j * CELL + y) * S + i * CELL + x) * 4; l += g[q]; for (let c = 0; c < 3; c++) t[c] += v[q + c]; }
-      const N = CELL * CELL, mean = (t[0] + t[1] + t[2]) / 3 / N, light = Math.min(1.6, Math.max(.5, (mean / Math.max(8, l / N)) ** .6));   // gently: the sun stood elsewhere for Viking
+    for (let j = 0, k = 0; j < across; j++) for (let i = 0; i < across; i++, k += 3) {
+      const t = [0, 0, 0]; let l = 0, all = 1e-6;
+      for (let y = 0; y < cell; y++) for (let x = 0; x < cell; x++) {
+        const q = ((j * cell + y) * S + i * cell + x) * 4, m = (v[q] + v[q + 1] + v[q + 2]) / 3;
+        if (g[q + 3] < 255) continue;                                              // CTX has gaps
+        const w = wide ? Math.min(1, Math.max(.02, (m - 15) / 45)) * Math.min(1, Math.max(.02, (190 - m) / 50)) : 1;   // slopes in glare or shadow say little about the ground's color
+        l += g[q] * w; all += w; for (let c = 0; c < 3; c++) t[c] += v[q + c] * w;
+      }
+      const mean = (t[0] + t[1] + t[2]) / 3 / all, light = Math.min(1.7, Math.max(.45, (mean / Math.max(8, l / all)) ** (wide ? .85 : .6)));   // small cells gently: the sun again
       const sure = Math.min(1, Math.max(0, (mean - 15) / 55));                     // Viking's deep shadow has no true color: take the usual one there
-      for (let c = 0; c < 3; c++) o[k + c] = light * (t[c] / N / Math.max(1, mean) * sure + USUAL[c] * (1 - sure));
+      for (let c = 0; c < 3; c++) o[k + c] = light * (t[c] / all / Math.max(1, mean) * sure + USUAL[c] * (1 - sure));
     }
     return o;
   });
@@ -152,19 +159,35 @@ function tone(viking, ctx, row, col) {
   if (tones.size > 64) tones.delete(tones.keys().next().value);
   return p;
 }
-async function colorize({ data: o }, level, x, at, viking, ctx) {
-  const k = ACROSS / S / 2 ** (level - FROM), cols = ACROSS * 2 ** (FROM + 1), rows = ACROSS * 2 ** FROM, left = (x * S + .5) * k - .5;
+// Colors the grey pixels `o`, each row as much as `share` says
+async function apply(cells, o, share, level, x, at, viking, ctx) {
+  const { from, cell } = cells, across = S / cell, bits = Math.log2(across), rest = across - 1;
+  const k = across / S / 2 ** (level - from), cols = across * 2 ** (from + 1), rows = across * 2 ** from, left = (x * S + .5) * k - .5;
   const x0 = Math.floor(left), y0 = Math.max(0, Math.floor((at[0] + .5) * k - .5)), w = Math.floor(left + (S - 1) * k) + 2 - x0, h = Math.min(rows - 1, Math.floor((at[S - 1] + .5) * k - .5) + 1) - y0 + 1;
-  const near = new Float32Array(w * h * 3), need = new Map();
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, name = (r >> 5) + '/' + (c >> 5); if (!need.has(name)) need.set(name, tone(viking, ctx, r >> 5, c >> 5)); }
+  const near = new Float32Array(w * h * 3), need = new Map(), out = new Float32Array(S * S * 3);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, name = (r >> bits) + '/' + (c >> bits); if (!need.has(name)) need.set(name, tone(cells, viking, ctx, r >> bits, c >> bits)); }
   const got = new Map(await Promise.all([...need].map(async ([n, p]) => [n, await p])));
-  for (let j = 0, q = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, t = got.get((r >> 5) + '/' + (c >> 5)), m = ((r & 31) * ACROSS + (c & 31)) * 3; near[q++] = t[m]; near[q++] = t[m + 1]; near[q++] = t[m + 2]; }
+  for (let j = 0, q = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = (x0 + i + cols) % cols, r = y0 + j, t = got.get((r >> bits) + '/' + (c >> bits)), m = ((r & rest) * across + (c & rest)) * 3; near[q++] = t[m]; near[q++] = t[m + 1]; near[q++] = t[m + 2]; }
   for (let r = 0; r < S; r++) {
+    if (!share[r]) continue;
     const Y = Math.min(h - 1, Math.max(0, (at[r] + .5) * k - .5 - y0)), v = Math.min(h - 2, Math.floor(Y)), f = h > 1 ? Y - v : 0, a0 = Math.max(0, v) * w * 3, b0 = h > 1 ? a0 + w * 3 : a0;
     for (let c = 0; c < S; c++) {
-      const X = left + c * k - x0, u = Math.floor(X), g = X - u, a = a0 + u * 3, b = b0 + u * 3, q = (r * S + c) * 4, l = o[q];
-      for (let n = 0; n < 3; n++) o[q + n] = l * ((near[a + n] * (1 - g) + near[a + n + 3] * g) * (1 - f) + (near[b + n] * (1 - g) + near[b + n + 3] * g) * f);
+      const X = left + c * k - x0, u = Math.floor(X), g = X - u, a = a0 + u * 3, b = b0 + u * 3, q = r * S + c, l = o[q * 4] * share[r];
+      for (let n = 0; n < 3; n++) out[q * 3 + n] = l * ((near[a + n] * (1 - g) + near[a + n + 3] * g) * (1 - f) + (near[b + n] * (1 - g) + near[b + n + 3] * g) * f);
     }
+  }
+  return out;
+}
+async function colorize({ data: o }, level, x, at, viking, ctx, draw) {
+  const rows = S * 2 ** level, ice = Float32Array.from(at, v => Math.min(1, Math.max(0, (Math.abs(90 - (v + .5) / rows * 180) - 76) / 2))), wide = ice.map(v => 1 - v), late = level < FINE_CELLS.from + 1;
+  const [a, b, plain] = await Promise.all([
+    wide.some(Boolean) && apply(WIDE_CELLS, o, wide, level, x, at, viking, ctx),
+    !late && ice.some(Boolean) && apply(FINE_CELLS, o, ice, level, x, at, viking, ctx),
+    late && ice.some(Boolean) && draw(viking)
+  ]);
+  for (let r = 0, k = 0, q = 0; r < S; r++) for (let c = 0; c < S; c++, q += 4) {
+    for (let n = 0; n < 3; n++, k++) o[q + n] = (a ? a[k] : 0) + (b ? b[k] : 0) + (plain ? plain.data[q + n] * ice[r] : 0);
+    if (plain && ice[r] === 1) o[q + 3] = 255;
   }
 }
 
@@ -558,24 +581,34 @@ onmessage = async ({ data }) => {
     if (close) { const bitmap = await turn(() => live.has(id) ? closeup(id, z, x, y, close) : null); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (ground) { const bitmap = await terrain(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
     if (heights) { const bitmap = await relief(id, z, x, y, base); if (bitmap) postMessage({ id, bitmap }, [bitmap]); return; }
-    const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S), tinted = detail && level > FROM, from = tinted ? detail : base;
+    const n = 2 ** z, level = z - 1, rows = S * 2 ** level, at = new Float64Array(S), tinted = detail && level >= FROM, from = tinted ? detail : base;
     for (let r = 0; r < S; r++) {
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (r + .5) / S) / n)));
       at[r] = Math.min(rows - 1, Math.max(0, (.5 - lat / Math.PI) * rows - .5));
     }
     const first = Math.floor(at[0] / S), last = Math.min(2 ** level - 1, Math.floor((at[S - 1] + 1) / S));
-    const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(from, level, first + i, x, picture.read, picture.join)));
-    if (!live.has(id)) return;
-    if (!src.some(Boolean)) throw new Error('no imagery');
-    const out = new ImageData(S, S), o = out.data;
-    for (let r = 0; r < S; r++) {
-      const v = Math.floor(at[r]), f = at[r] - v, w = Math.min(v + 1, rows - 1);
-      const a = src[Math.floor(v / S) - first], b = src[Math.floor(w / S) - first] || a;
-      if (!a) continue;
-      let i = v % S * S * 4, j = (b === a && Math.floor(w / S) !== Math.floor(v / S) ? v : w) % S * S * 4, k = r * S * 4;
-      for (const end = k + S * 4; k < end; k++, i++, j++) o[k] = a[i] + (b[j] - a[i]) * f;
+    const draw = async from => {
+      const src = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => load(from, level, first + i, x, picture.read, picture.join)));
+      if (!src.some(Boolean)) throw new Error('no imagery');
+      const out = new ImageData(S, S), o = out.data;
+      for (let r = 0; r < S; r++) {
+        const v = Math.floor(at[r]), f = at[r] - v, w = Math.min(v + 1, rows - 1);
+        const a = src[Math.floor(v / S) - first], b = src[Math.floor(w / S) - first] || a;
+        if (!a) continue;
+        let i = v % S * S * 4, j = (b === a && Math.floor(w / S) !== Math.floor(v / S) ? v : w) % S * S * 4, k = r * S * 4;
+        for (const end = k + S * 4; k < end; k++, i++, j++) o[k] = a[i] + (b[j] - a[i]) * f;
+      }
+      return out;
+    };
+    const out = await draw(from); if (!live.has(id)) return;
+    if (tinted) {
+      await colorize(out, level, x, at, base, detail, draw); if (!live.has(id)) return;
+      const o = out.data; let gap = false; for (let k = 3; k < o.length && !gap; k += 4) gap = o[k] < 255;
+      if (gap) {                                               // CTX has gaps, Viking does not
+        const v = (await draw(base).catch(() => null))?.data; if (!live.has(id)) return;
+        if (v) for (let k = 0; k < o.length; k += 4) if (o[k + 3] < 255) for (let c = 0; c < 4; c++) o[k + c] = v[k + c];
+      }
     }
-    if (tinted) { await colorize(out, level, x, at, base, detail); if (!live.has(id)) return; }
     const bitmap = await createImageBitmap(out);
     postMessage({ id, bitmap }, [bitmap]);
   } catch (e) { postMessage({ id, error: String(e?.message || e) }); }

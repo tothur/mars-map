@@ -3,7 +3,7 @@
 // `live` adds deeper tiles from a public ArcGIS server once zoomed in. Those servers cut
 // tiles in latitude and longitude, so geo-worker.js redraws them in the map's projection.
 //   depth: the server's deepest useful level
-//   detail: beyond level 7, grey tiles from here in the colors of `url`
+//   detail: grey tiles from here in the colors of `url` (near the poles only beyond level 7)
 //   heights: tiles hold metres (LERC), which geo-worker.js colors and shades like the shipped ones
 const ESRI = 'https://astro.arcgis.com/arcgis/rest/services/OnMars/';
 window.LAYERS = [

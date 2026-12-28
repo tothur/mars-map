@@ -24,7 +24,7 @@ The layout follows the space it gets, so it fits both screens and Split View. Fo
 | Layer | Source | Shipped in `tiles/` | Live when zoomed in |
 |---|---|---|---|
 | Elevation | MGS MOLA, 463 m heights, shaded and colored here; close up, the USGS blend of MOLA with Mars Express HRSC stereo | to 650 m per pixel | to 200 m, Esri |
-| Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | Viking to 232 m, then its color on CTX's 5 m detail, Esri |
+| Color | Viking MDIM 2.1 colorized mosaic, saturation raised slightly in `app.js` | to 1.3 km | Viking's color on CTX's 5 m detail; plain Viking near the poles until zoom 9, Esri |
 | CTX | Murray Lab global mosaic V01 | to 1.3 km | to 5 m, Esri |
 
 The 200 m blend is truly sharper over the 44% of Mars that HRSC stereo covers; elsewhere it is MOLA on a finer grid. Its heights are shaded in the browser with the same colors as the shipped map. The elevation readout and 3D terrain use the same grid when zoomed in, and the shipped MOLA heights otherwise.
@@ -57,7 +57,7 @@ Some of that server's 200 m height tiles are damaged: they hold another place's 
 
 CTX is damaged there too: many tiles at levels 5, 8 and 9 are cut off or show another place. Those down to level 10 are compared with the shipped CTX and put together from finer tiles where they are wrong. Levels 10 to 12 have such tiles too, dozens of them near Schiaparelli and Beagle 2: each is compared with the level above, which stands in where they disagree (`matches` in `geo-worker.js`).
 
-Close up, the Color layer is CTX tinted with Viking: both are averaged over cells of 2.6 km, and the difference turns CTX's grey into Viking's color (`colorize` in `geo-worker.js`). So shapes are real to about 5 m, but color is not finer than those cells, and in Viking's deep shadows it is a typical Mars tone.
+From zoom 6 on, the Color layer is CTX tinted with Viking: both are averaged over cells of 20 km, and the difference turns CTX's grey into Viking's color (`colorize` in `geo-worker.js`). So shapes are real to about 5 m, but color is not finer than those cells. With smaller cells Viking's sunlit and shaded slopes would show as blue and red smears, because the sun stood elsewhere for CTX; for the same reason glare and deep shadow count for little. Beyond 76 to 78° latitude, where wide cells would mix ice with ground, plain Viking stays until zoom 9 and the cells are 2.6 km after that. Where CTX has a gap, Viking shows.
 
 The 3D terrain and the height readout use the same 200 m heights when zoomed in. Until the server answers, or without it, the terrain starts from the shipped 2.6 km heights.
 
