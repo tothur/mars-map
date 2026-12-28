@@ -41,7 +41,7 @@ if __name__=='__main__':
     c13,k13=core(); C2,K2=half(c13*k13)/np.maximum(half(k13),1e-6),half(k13); C2[K2<.5]=0; K2=np.where(K2>.99,1,0)*np.minimum(nd.distance_transform_edt(K2>.99),20)/20; K2=K2.astype(np.float32)
     ref2=half(np.load(f'ref_{site}.npy').astype(np.float32)); G8=ref2.reshape(H2//K,K,W2//K,K).mean((1,3)); S=[small(s) for s in full]; C8,K8=C2[::K,::K],K2[::K,::K]
     med={s[0]:np.median(s[2][s[3]>.02]) if (s[3]>.02).any() else np.nan for s in S}; keep=[i for i,s in enumerate(S) if np.isfinite(med[s[0]])]; S=[S[i] for i in keep]; full=[full[i] for i in keep]
-    M0=float(np.median(C8[K8>0]) if (K8>0).any() else np.median(list(med.values()))); P={s[0]:np.array([1,M0-med[s[0]],0,0]) for s in S}; print('ratio per photo',np.exp(np.percentile(list(med.values()),[5,50,95])).round(3),'core',np.exp(M0).round(3))
+    M0=float(np.median(C8[K8>0]) if (K8>0).any() else np.median(list(med.values()))+SITES[site].get('tone',0)); P={s[0]:np.array([1,M0-med[s[0]],0,0]) for s in S}; print('ratio per photo',np.exp(np.percentile(list(med.values()),[5,50,95])).round(3),'core',np.exp(M0).round(3))
     def mix(S,k,shape,cc,kk):
         num=cc*kk*3; den=kk*3.
         for n,b,L,w in S: ya,yb,xa,xb=b; num[ya:yb,xa:xb]+=apply(L,b,P[n],k)*w; den[ya:yb,xa:xb]+=w

@@ -100,6 +100,19 @@ async function fits(p, level, row, col) {
   const alike = (N * ab - sa * sb) / Math.sqrt(Math.max(1e-9, (N * aa - sa * sa) * (N * bb - sb * sb)));
   return !(off.sort((x, y) => x - y)[N >> 1] > 6 && alike < .8);
 }
+// Levels 10 to 12 show other places here and there too. Each is compared with its quarter of the level above, both averaged to 64 by 64
+// spots: a sound tile is nearly the same picture.
+function matches(p, up, row, col) {
+  let a = 0, b = 0, aa = 0, bb = 0, ab = 0; const N = 4096, X = (col & 1) * 256, Y = (row & 1) * 256;
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+    let u = 0, v = 0;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) u += p[((j * 8 + y) * S + i * 8 + x) * 4];
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) v += up[((Y + j * 4 + y) * S + X + i * 4 + x) * 4];
+    u /= 64; v /= 16; a += u; b += v; aa += u * u; bb += v * v; ab += u * v;
+  }
+  a /= N; b /= N; const sa = Math.sqrt(Math.max(0, aa / N - a * a)), sb = Math.sqrt(Math.max(0, bb / N - b * b)), alike = (ab / N - a * b) / (sa * sb + 1e-6);
+  return alike > .5 || (Math.abs(a - b) < 3 && Math.max(sa, sb) < 3);      // bland ground has too little to compare, and a slip does not show there
+}
 async function ctxTile(base, level, row, col) {
   const sound = async (l, r, c) => {
     const q = await pull(`${base}${l}/${r}/${c}`);
@@ -109,9 +122,10 @@ async function ctxTile(base, level, row, col) {
     const four = await Promise.all([0, 1, 2, 3].map(i => sound(l + 1, 2 * r + (i >> 1), 2 * c + (i & 1))));
     return four.every(Boolean) ? picture.join(four) : null;
   };
-  const p = await sound(level, row, col);
-  if (p || level < 6) return p;
-  const up = await load(base, level - 1, row >> 1, col >> 1, picture.read, picture.join);    // softer, but the right place
+  const above = () => load(base, level - 1, row >> 1, col >> 1, picture.read, picture.join);
+  const [p, over] = await Promise.all([sound(level, row, col), level > 9 ? above().catch(() => null) : null]);
+  if (level < 6 || (p && (!over || matches(p, over, row, col)))) return p;
+  const up = over || await above();                          // softer, but the right place
   return up && picture.part(up, row, col);
 }
 

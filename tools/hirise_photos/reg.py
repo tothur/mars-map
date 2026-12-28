@@ -33,27 +33,33 @@ def match_(n):
     try: g=load(n)
     except Exception as e: return n,None,str(e)[:60]
     if g is None or g[2].sum()<20000: return n,None,'outside'
-    (ya,yb,xa,xb),(r,),ok=g; q=hp(r,ok); R=np.asarray(RH[ya:yb,xa:xb]).astype(np.float32)/42; M=90; h2=lambda v:v[:v.shape[0]//2*2,:v.shape[1]//2*2].reshape(v.shape[0]//2,2,v.shape[1]//2,2).mean((1,3)); R2,q2=h2(R),h2(q); s=[sf.next_fast_len(v+M,True) for v in q2.shape]
+    (ya,yb,xa,xb),(r,),ok=g; Z=SITES[site].get('bin',1); M=90//Z
+    if Z>1:                                                        # bland ground: averaged over Z by Z pixels first, which leaves less noise and makes each block Z times wider
+        y2,x2=-(-ya//Z)*Z,-(-xa//Z)*Z; hh,ww=(yb-y2)//Z,(xb-x2)//Z; f=lambda v:v[:hh*Z,:ww*Z].reshape(hh,Z,ww,Z).mean((1,3)); r,ok=f(r[y2-ya:,x2-xa:]),f(ok[y2-ya:,x2-xa:].astype(np.float32))>.99
+        q=hp(r,ok); R=f(np.asarray(np.load(f'ref_{site}.npy',mmap_mode='r')[y2:y2+hh*Z,x2:x2+ww*Z]).astype(np.float32)); R=hp(R,R>0); ya,xa=y2//Z,x2//Z
+    else: q=hp(r,ok); R=np.asarray(RH[ya:yb,xa:xb]).astype(np.float32)/42
+    h2=lambda v:v[:v.shape[0]//2*2,:v.shape[1]//2*2].reshape(v.shape[0]//2,2,v.shape[1]//2,2).mean((1,3)); R2,q2=h2(R),h2(q); s=[sf.next_fast_len(v+M,True) for v in q2.shape]
     cc=IF(F(R2,s)*np.conj(F(q2,s)),s); m2=M//2; w=np.roll(cc,(m2,m2),(0,1))[:2*m2+1,:2*m2+1]; i=np.unravel_index(w.argmax(),w.shape); gy,gx=2*(int(i[0])-m2),2*(int(i[1])-m2); score=float((w.max()-np.median(w))/(w.std()+1e-9))
     if score<8: return n,None,f'score {score:.1f}'
     B,S=64,26; o=S+B+M+1; Q,Z0,OK=np.pad(q,o),np.pad(R,o),np.pad(ok,o); p=[]
-    for y in range(B//2,q.shape[0]-B//2,72):
-        for x in range(B//2,q.shape[1]-B//2,72):
+    for y in range(B//2,q.shape[0]-B//2,72//Z):
+        for x in range(B//2,q.shape[1]-B//2,72//Z):
             a=np.s_[o+y-B:o+y+B,o+x-B:o+x+B]
             if OK[a].mean()<.45: continue
-            T=Q[a]; Z=Z0[o+y-B+gy-S:o+y+B+gy+S,o+x-B+gx-S:o+x+B+gx+S]
-            if Z.shape!=(2*B+2*S,)*2: continue
-            cc=IF(F(Z)*np.conj(F(T,Z.shape)),Z.shape)[:2*S+1,:2*S+1]; j=np.unravel_index(cc.argmax(),cc.shape); k=(j[0]-S,j[1]-S)
+            T=Q[a]; G=Z0[o+y-B+gy-S:o+y+B+gy+S,o+x-B+gx-S:o+x+B+gx+S]
+            if G.shape!=(2*B+2*S,)*2: continue
+            cc=IF(F(G)*np.conj(F(T,G.shape)),G.shape)[:2*S+1,:2*S+1]; j=np.unravel_index(cc.argmax(),cc.shape); k=(j[0]-S,j[1]-S)
             if max(map(abs,k))>=S: continue
             sub=[]
             for ax in(0,1):
                 l,h=[cc[tuple(j[z]+(d if z==ax else 0) for z in(0,1))] for d in(-1,1)]; sub.append(.5*(l-h)/(l-2*cc[j]+h-1e-9))
-            zz=Z[j[0]:j[0]+2*B,j[1]:j[1]+2*B]*OK[a]; p.append((y+ya+gy,x+xa+gx,gy+k[0]+sub[0],gx+k[1]+sub[1],(zz*T).sum()/np.sqrt((zz**2).sum()*(T**2).sum()+1e-9)))
-    p=np.array(p); 
+            zz=G[j[0]:j[0]+2*B,j[1]:j[1]+2*B]*OK[a]; p.append((y+ya+gy,x+xa+gx,gy+k[0]+sub[0],gx+k[1]+sub[1],(zz*T).sum()/np.sqrt((zz**2).sum()*(T**2).sum()+1e-9)))
+    p=np.array(p)
+    if len(p): p[:,:4]*=Z
     if len(p)<4: return n,None,'few'
     N=len(p); p=p[p[:,4]>.25]
     if len(p)<4: return n,None,'weak'
-    med=np.median(p[:,2:4],0); p=p[(np.abs(p[:,2:4]-med)<26).all(1)]; near=np.hypot(p[:,None,0]-p[None,:,0],p[:,None,1]-p[None,:,1])<130
+    med=np.median(p[:,2:4],0); p=p[(np.abs(p[:,2:4]-med)<26*Z).all(1)]; near=np.hypot(p[:,None,0]-p[None,:,0],p[:,None,1]-p[None,:,1])<130
     mid=np.array([np.median(p[a,2:4],0) for a in near]); good=(np.hypot(*(p[:,2:4]-mid).T)<3)&(near.sum(1)>3); q=p[good]
     if len(q)<4: return n,None,'scattered'
     return n,dict(pts=q.astype(np.float32),share=len(q)/N,ncc=float(np.median(q[:,4])),med=med,rms=float(np.sqrt((np.hypot(*(p[:,2:4]-mid)[good].T)**2).mean()))),'ok'

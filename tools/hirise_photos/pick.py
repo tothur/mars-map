@@ -4,7 +4,7 @@ from scipy import ndimage as nd
 from common import *
 site=sys.argv[1]; X0,Y0,W,H=grid(site); S=pickle.load(open(f'cover_{site}.pkl','rb')); real=np.load(f'real_{site}.npy',mmap_mode='r'); h,w=H//8,W//8
 core=np.asarray(real[::8,::8]); core=nd.binary_erosion(core,iterations=3); have=core.copy(); km=(8*D*np.pi/180*Rm/1000)**2*KM(site)
-FIT=pickle.load(open(f'fit_{site}.pkl','rb')); S=[s for s in S if s[4]>.3 and FIT[s[0]]['share']>.05 and s[0] not in SITES[site].get('skip',())]; inner=nd.binary_dilation(core,iterations=12); chosen=[]
+FIT=pickle.load(open(f'fit_{site}.pkl','rb')); S=[s for s in S if (s[4]>.3 or SITES[site].get('bin') and len(FIT[s[0]]['pts'])>=40) and FIT[s[0]]['share']>.05 and s[0] not in SITES[site].get('skip',())]; inner=nd.binary_dilation(core,iterations=12); chosen=[]
 def put(s,a,f): (y,x),c=s[1],s[2]; q=a[y:y+c.shape[0],x:x+c.shape[1]]; return f(q,c)
 E_=[nd.binary_erosion(s[2],iterations=4) for s in S]
 def gain(i): s=S[i]; (y,x),c=s[1],E_[i]; q=have[max(0,y):y+c.shape[0],x:x+c.shape[1]]; return (c&~q).sum()*km*(1.25 if s[5]<.3 else 1)*(.5+s[4])

@@ -1,5 +1,5 @@
 """CTX from the live server and the sharp mosaic from NASA Trek, at 5 m"""
-import sys,io,requests,threading,numpy as np
+import sys,io,functools,requests,threading,numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from common import *
@@ -11,17 +11,28 @@ def get(u):
         except Exception as e: err=e
     raise err
 E='https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/%d/%d/%d'
+@functools.lru_cache(None)
+def tile(l,R,C):
+    q=get(E%(l,R,C))
+    try: return np.asarray(Image.open(io.BytesIO(q.content)).convert('L')).astype(np.float32) if q.ok else None
+    except OSError: return None                                   # cut off
+def ctx(l,R,C):
+    """a CTX tile, or where the server has another place there, its quarter of the level above: as matches() in geo-worker.js"""
+    t=tile(l,R,C)
+    if l<10: return t,l
+    u,k=ctx(l-1,R>>1,C>>1)
+    if u is None: return t,l
+    u=u[(R&1)*256:(R&1)*256+256,(C&1)*256:(C&1)*256+256]
+    if t is not None:
+        a=t.reshape(64,8,64,8).mean((1,3)); b=u.reshape(64,4,64,4).mean((1,3)); r=((a-a.mean())*(b-b.mean())).mean()/(a.std()*b.std()+1e-6)
+        if r>.5 or (abs(a.mean()-b.mean())<3 and max(a.std(),b.std())<3): return t,l
+    return np.asarray(Image.fromarray(u).resize((512,512),Image.BICUBIC)),k
 for site in sys.argv[1:]:
     X0,Y0,W,H=grid(site); a=np.zeros((H,W),np.uint8); src=np.zeros((H//512,W//512),np.uint8)
     def one(j):
         r,c=j; R,C=Y0//512+r,X0//512+c
-        for up in(0,1,2):
-            q=get(E%(12-up,R>>up,C>>up))
-            if not q.ok: continue
-            try: t=Image.open(io.BytesIO(q.content)).convert('L')
-            except OSError: continue
-            if up: s=512>>up; x,y=(C&((1<<up)-1))*s,(R&((1<<up)-1))*s; t=t.crop((x,y,x+s,y+s)).resize((512,512),Image.BICUBIC)
-            a[r*512:r*512+512,c*512:c*512+512]=np.asarray(t); src[r,c]=12-up; return
+        t,l=ctx(12,R,C)
+        if t is not None: a[r*512:r*512+512,c*512:c*512+512]=np.clip(np.round(t),0,255); src[r,c]=l
     with ThreadPoolExecutor(24) as p: list(p.map(one,[(r,c) for r in range(H//512) for c in range(W//512)]))
     np.save(f'ctx_{site}.npy',a); print(site,a.shape,'levels',np.unique(src,return_counts=True),'empty',(a==0).mean().round(4))
     if not SITES[site]['ready']: continue
